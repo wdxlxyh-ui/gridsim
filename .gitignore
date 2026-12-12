@@ -58,3 +58,4 @@ gridsim-install-*.sh
 dist_package/
 web/dist.old*/
 *.bak
+config/enos/*.json

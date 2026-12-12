@@ -66,7 +66,7 @@ kill $P; rm -rf "$T"
 └── backups/      安装包自动生成的配置备份
 ```
 
-EnOS 配置示例在 `examples/enos/`，只放占位符。
+EnOS 配置示例是 `config/enos/*.json.example`，只放占位符。真实的 `config/enos/*.json` 已被 git 忽略，不要提交。
 
 ## 5. 安全
 
