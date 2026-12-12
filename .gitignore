@@ -53,3 +53,8 @@ web/package-lock.json
 config/csv/
 tools/
 gridsim-install-*.sh
+
+# 禁止的临时打包/备份产物（见 AGENTS.md）
+dist_package/
+web/dist.old*/
+*.bak

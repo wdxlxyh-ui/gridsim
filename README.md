@@ -245,15 +245,15 @@
 
 ## 快速开始
 
-### 方式一：下载压缩包（推荐）
+### 方式一：自解压安装包（推荐，Linux）
 
 ```bash
-tar xzf gridsim-v3.3.0-linux-amd64.tar.gz
-cd gridsim-v3.3.0-linux-amd64
-./bin/start.sh
-# 浏览器访问 http://localhost:8989
-# 部署指南：cat GUIDE.md
+bash gridsim-install-vX.X.X-linux-amd64.sh
+# 默认部署到 /home/envuser/IEC/gridsim；已安装则自动备份并恢复 config/
+# 浏览器访问 http://<服务器IP>:8989
 ```
+
+安装包由 `bash release.sh` 生成，位于 `dist/`。规范见 [docs/PACKAGING.md](docs/PACKAGING.md)。
 
 ### 方式二：源码构建
 
@@ -506,9 +506,12 @@ make deb-amd64    # 或 deb-arm64
 # UPX 压缩（减少约 60% 体积）
 make compress
 
-# 三平台发行包（含 GUIDE.md）
+# 正式发行包（= bash release.sh）
+# 产物：dist/gridsim-install-v*-linux-{amd64,arm64}.sh 和 windows zip
 make dist
 ```
+
+上面的 `build-*` 目标只编译二进制，用于开发自测，产物不能直接交付。交付只用 `dist/` 里的安装包。
 
 ---
 

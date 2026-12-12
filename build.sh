@@ -219,6 +219,10 @@ if [ ! -f "$ROOT/web/dist/index.html" ] && [ "$SKIP_WEB" = false ]; then
     echo "  Or use: ./build.sh --skip-web (binary only, no web UI)"
 fi
 
+# dist/ must only hold the current release; drop packages from earlier builds
+# so nobody deploys a stale one by mistake.
+rm -f "$DIST_DIR"/$PROJECT-v*.tar.gz "$DIST_DIR"/$PROJECT-v*.zip "$DIST_DIR"/gridsim-install-v*.sh
+
 PACKAGES=0
 for entry in "${PLATFORMS[@]}"; do
     IFS=":" read -r goos goarch suffix <<< "$entry"
@@ -327,8 +331,8 @@ with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as zf:
     PACKAGES=$((PACKAGES + 1))
 done
 
-# Cleanup staging
-rm -rf "$DIST_DIR/staging"
+# Cleanup staging and intermediate binaries
+rm -rf "$DIST_DIR/staging" "$DIST_DIR/bin"
 
 # ─── 5. Create Linux self-extracting installers ───────────────────────────
 echo ""

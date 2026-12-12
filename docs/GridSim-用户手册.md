@@ -66,27 +66,11 @@ bash gridsim-install-vX.X.X-linux-amd64.sh --target /opt/gridsim
 
 自解压安装包会自动完成：停止旧服务 → 备份配置 → 解压部署 → 恢复配置 → 注册 systemd → 启动 → 健康检查。
 
-**方式二：手动解压**
+Windows 使用 `gridsim-vX.X.X-windows-amd64.zip`：解压到任意目录，双击 `bin/gridsim.exe`。
 
-从构建产物中获取对应平台的压缩包：
+> Linux 只用自解压安装包部署和升级。不要手动解压 tar.gz 覆盖安装目录，否则配置不会自动备份和恢复。
 
-- `gridsim-vX.X.X-linux-amd64.tar.gz`
-- `gridsim-vX.X.X-linux-arm64.tar.gz`
-- `gridsim-vX.X.X-windows-amd64.zip`
-
-### 2.3 手动解压部署
-
-**Linux:**
-```bash
-tar xzf gridsim-vX.X.X-linux-amd64.tar.gz
-cd gridsim-vX.X.X-linux-amd64/
-./bin/start.sh
-```
-
-**Windows:**
-解压 zip 文件到任意目录，双击 `bin/gridsim.exe`。
-
-### 2.4 目录结构
+### 2.3 目录结构
 
 ```
 gridsim/
@@ -121,24 +105,6 @@ gridsim/
 ├── backups/                    # 配置备份（部署脚本自动管理）
 ├── GUIDE.md                    # 快速指南
 └── README.md                   # 项目说明
-```
-
-### 2.5 使用 deploy-local.sh 部署
-
-如果是在编译服务器本地部署：
-
-```bash
-# 自动选择最新版本部署
-bash deploy-local.sh
-
-# 指定包部署
-bash deploy-local.sh dist/gridsim-v3.2.0-dev-15.120a9ca-linux-amd64.tar.gz
-
-# 查看可用版本
-bash deploy-local.sh --list
-
-# 回滚
-bash deploy-local.sh --rollback
 ```
 
 ## 3. 启动与停止
@@ -315,31 +281,7 @@ bash release.sh --skip-web
 - `gridsim-install-vX.X.X-linux-amd64.sh`（AMD64 自解压安装包）
 - `gridsim-install-vX.X.X-linux-arm64.sh`（ARM64 自解压安装包）
 
-### 6.2 单独构建
-
-```bash
-# 完整构建
-bash build.sh
-
-# 仅后端
-bash build.sh --skip-web
-
-# 快速（跳过类型检查）
-bash build.sh --fast
-```
-
-### 6.3 单独生成安装包
-
-```bash
-# 双架构
-bash make-installer.sh --all
-
-# 仅 amd64
-bash make-installer.sh
-
-# 指定架构
-bash make-installer.sh --arch arm64
-```
+`make dist` 等同于 `bash release.sh`。构建开始时会删除 `dist/` 里的旧版本包，`dist/` 中始终只有当前版本。完整规范见 `docs/PACKAGING.md`。
 
 ## 7. 常见问题
 

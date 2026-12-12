@@ -1,8 +1,8 @@
 # GridSim 打包结构规范
 
-> **此文档为强制规范，任何打包脚本（Makefile / build.sh / CI）必须严格遵守。**
+> **此文档为强制规范，任何打包脚本和部署操作必须遵守。人和 AI 助手都一样。**
 >
-> 最后更新: 2026-06-14
+> 最后更新: 2026-12-13
 
 ---
 
@@ -75,20 +75,40 @@ gridsim-v{VERSION}-windows-amd64/
 
 ## 打包方式
 
-使用 `make dist` 命令打包（Makefile `dist` target 为唯一标准）：
+**唯一的发行链路**：`release.sh` → `build.sh` → `make-installer.sh`。`make dist` 只是调用 `release.sh`。
 
 ```bash
-# 完整打包（含前端构建 + 三平台）
-make dist
+bash release.sh            # 完整构建（前端 + 三平台 + 安装包）
+bash release.sh --fast     # 跳过 vue-tsc 类型检查
+bash release.sh --skip-web # 只编译后端，沿用现有 web/dist
 
-# 输出：
-#   dist/gridsim-v{VERSION}-linux-amd64.tar.gz
-#   dist/gridsim-v{VERSION}-linux-arm64.tar.gz
-#   dist/gridsim-v{VERSION}-windows-amd64.zip
+# dist/ 中只保留当前版本，旧版本包在构建开始时被删除：
+#   dist/gridsim-install-v{VERSION}-linux-amd64.sh   ← Linux 交付物
+#   dist/gridsim-install-v{VERSION}-linux-arm64.sh   ← Linux 交付物
+#   dist/gridsim-v{VERSION}-windows-amd64.zip        ← Windows 交付物
+#   dist/gridsim-v{VERSION}-linux-*.tar.gz           ← 安装包内嵌载荷，不单独交付
 ```
 
-> **警告**: `build.sh` 产出的包结构不完整（缺少 mcp、VERSION、users.json、resources，且脚本位置错误）。
-> **不要使用 `build.sh` 作为最终发行打包工具。** 如需使用，必须先修正其打包逻辑以匹配上述结构。
+Go 不在 PATH 时，`build.sh` 会自动查找 `/usr/local/go/bin/go`。
+
+禁止的做法：
+- 不要手写自解压脚本或安装头，不要把程序解压到 `/opt` 等其它目录。
+- 不要另建 `dist_package/`、`dist.old/` 之类的打包目录，也不要在仓库根目录放 tar.gz。
+- 不要手动 `cp` 二进制到服务器替换，统一用安装包升级，否则配置不会备份。
+
+## 部署方式
+
+```bash
+scp dist/gridsim-install-v{VERSION}-linux-amd64.sh user@server:/tmp/
+ssh user@server "bash /tmp/gridsim-install-v{VERSION}-linux-amd64.sh"
+```
+
+- 默认部署目录：`/home/envuser/IEC/gridsim`（环境变量 `GRIDSIM_DEPLOY_DIR` 或 `--target <dir>` 可覆盖）。
+- 已安装：停服务 → 备份 `config/` 到 `backups/config-pre-upgrade-<时间>` → 清理旧文件（保留 `backups/`）→ 解压 → 恢复 `config/` → 启动 → 健康检查。
+- 未安装：解压 → 注册 systemd 服务 `gridsim` → 启动 → 健康检查。
+- 其它参数：`--status`、`--start`、`--stop`、`--restart`、`--extract-only <dir>`、`--help`。
+
+`config/` 下的全部内容（实例、用户、自动变化策略、`enos/` 连接与回放配置、点表、数据库）都会在升级时保留。
 
 ---
 
@@ -103,18 +123,28 @@ make dist
 - [ ] `logs/.gitkeep` 存在
 - [ ] `resources/.gitkeep` 存在
 - [ ] `web/dist/index.html` 存在（前端已构建）
+- [ ] `config/py_simulator/` 存在（Linux，Python 微电网模板）
+
+验证方法（不安装，只解压检查并试启动）：
+
+```bash
+T=$(mktemp -d)
+bash dist/gridsim-install-v{VERSION}-linux-amd64.sh --extract-only "$T"
+ls "$T/bin" "$T/config"; cat "$T/bin/VERSION"
+```
 
 ---
 
-## Makefile dist target 参考
+## build.sh 打包步骤参考
 
-标准打包逻辑定义在 `Makefile` 的 `dist` target（第 78-149 行），每个平台执行：
+每个平台执行：
 
 1. 创建目录结构: `bin/`, `config/`, `logs/`, `resources/`, `web/dist/`
 2. 复制二进制: `gridsim` + `gridsim-mcp` → `bin/`
-3. 复制版本号: `VERSION` → `bin/`
-4. 复制脚本: `start.sh` / `stop.sh` / `restart.sh` → `bin/`（Linux）
-5. 复制配置: `instances.json`(空) + `users.json` → `config/`
+3. 写入版本号: `VERSION` → `bin/`
+4. 复制脚本: `start.sh` / `stop.sh` / `restart.sh` → `bin/`（Linux）；`.bat` → `scripts/`（Windows）
+5. 复制配置: `instances.json`(空) + `users.json` + `py_simulator/` → `config/`
 6. 复制前端: `web/dist/*` → `web/dist/`
-7. 创建占位: `logs/.gitkeep` + `resources/.gitkeep`
+7. 创建占位: `logs/.gitkeep` + `resources/.gitkeep`；复制 `GUIDE.md`、`README.md`
 8. 打包: `tar czf`（Linux）/ `zip`（Windows）
+9. Linux 包交给 `make-installer.sh` 生成 `gridsim-install-v*.sh`

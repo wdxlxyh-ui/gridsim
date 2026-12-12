@@ -365,14 +365,17 @@ go build -o bin/gridsim ./cmd/gridsim/
 # 浏览器访问 http://localhost:8989
 ```
 
-### 交叉编译
+### 交叉编译（仅开发自测，产物不能交付）
 
 ```bash
 make build-linux-amd64    # Linux amd64
 make build-linux-arm64    # Linux arm64
 make build-windows        # Windows amd64
-make dist                 # 三平台发行包
 ```
+
+### 正式发行与部署
+
+只用 `bash release.sh`（`make dist` 等同）。产物是 `dist/gridsim-install-v*-linux-{amd64,arm64}.sh`，部署默认目录 `/home/envuser/IEC/gridsim`。完整规则见根目录 `AGENTS.md` 和 `docs/PACKAGING.md`。
 
 ## MCP 工具
 

@@ -173,11 +173,17 @@ cd web && npm run build && cd ..
 go build -o bin/gridsim ./cmd/gridsim/
 ./bin/gridsim serve --http :8989 --config-dir ./config
 
-# 交叉编译
+# 交叉编译（仅开发自测，产物不能交付）
 make build-linux-amd64
 make build-windows
-make dist  # 三平台发行包
+
+# 正式发行包（唯一交付方式，= make dist）
+bash release.sh
+# → dist/gridsim-install-v*-linux-{amd64,arm64}.sh
+# 部署：bash gridsim-install-v*-linux-amd64.sh（默认 /home/envuser/IEC/gridsim）
 ```
+
+发行与部署的硬性规则见根目录 `AGENTS.md`。
 
 ## 调试技巧
 

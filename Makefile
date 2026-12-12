@@ -75,83 +75,11 @@ web-build:
 # ── 完整构建 (含前端) ───────────────────────────────────
 build-full: web-build build-linux-amd64
 
-# ── 三平台全部打包 tar.gz/zip ──────────────────────────
-dist: web-build build-all
-	@echo ""
-	@echo "=== 打包三平台发行包 ==="
-	@echo ""
-	# Linux amd64
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/bin
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/config
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/logs
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/resources
-	cp $(BIN_DIR)/$(PROJECT) $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/bin/$(PROJECT)
-	cp $(BIN_DIR)/gridsim-mcp $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/bin/gridsim-mcp
-	cp $(BIN_DIR)/VERSION $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/bin/VERSION
-	cp scripts/start.sh scripts/stop.sh scripts/restart.sh $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/bin/
-	chmod +x $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/bin/*.sh
-	echo '[]' > $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/config/instances.json
-	cp config/users.json $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/config/users.json
-	touch $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/logs/.gitkeep
-	touch $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/resources/.gitkeep
-	cp GUIDE.md $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/GUIDE.md
-	@if [ -d web/dist ]; then \
-		mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/web/dist && \
-		cp -r web/dist/* $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64/web/dist/; \
-	fi
-	cd $(DIST_DIR) && tar czf $(PROJECT)-v$(DIST_VERSION)-linux-amd64.tar.gz $(PROJECT)-v$(DIST_VERSION)-linux-amd64/
-	@rm -rf $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64
-	@echo "  ✔ $(PROJECT)-v$(DIST_VERSION)-linux-amd64.tar.gz"
-	# Linux arm64
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/bin
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/config
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/logs
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/resources
-	cp $(BIN_DIR)/$(PROJECT)-arm64 $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/bin/$(PROJECT)
-	cp $(BIN_DIR)/gridsim-mcp-arm64 $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/bin/gridsim-mcp
-	cp $(BIN_DIR)/VERSION $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/bin/VERSION
-	cp scripts/start.sh scripts/stop.sh scripts/restart.sh $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/bin/
-	chmod +x $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/bin/*.sh
-	echo '[]' > $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/config/instances.json
-	cp config/users.json $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/config/users.json
-	touch $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/logs/.gitkeep
-	touch $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/resources/.gitkeep
-	cp GUIDE.md $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/GUIDE.md
-	@if [ -d web/dist ]; then \
-		mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/web/dist && \
-		cp -r web/dist/* $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64/web/dist/; \
-	fi
-	cd $(DIST_DIR) && tar czf $(PROJECT)-v$(DIST_VERSION)-linux-arm64.tar.gz $(PROJECT)-v$(DIST_VERSION)-linux-arm64/
-	@rm -rf $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64
-	@echo "  ✔ $(PROJECT)-v$(DIST_VERSION)-linux-arm64.tar.gz"
-	# Windows amd64 (zip)
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/bin
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/scripts
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/config
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/logs
-	mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/resources
-	cp $(BIN_DIR)/$(PROJECT).exe $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/bin/$(PROJECT).exe
-	cp $(BIN_DIR)/gridsim-mcp.exe $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/bin/gridsim-mcp.exe
-	cp $(BIN_DIR)/VERSION $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/bin/VERSION
-	cp scripts/start.bat scripts/stop.bat scripts/restart.bat $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/scripts/
-	echo '[]' > $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/config/instances.json
-	cp config/users.json $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/config/users.json
-	touch $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/logs/.gitkeep
-	touch $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/resources/.gitkeep
-	cp GUIDE.md $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/GUIDE.md
-	@if [ -d web/dist ]; then \
-		mkdir -p $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/web/dist && \
-		cp -r web/dist/* $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64/web/dist/; \
-	fi
-	cd $(DIST_DIR) && zip -rq $(PROJECT)-v$(DIST_VERSION)-windows-amd64.zip $(PROJECT)-v$(DIST_VERSION)-windows-amd64/
-	@rm -rf $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64
-	@echo "  ✔ $(PROJECT)-v$(DIST_VERSION)-windows-amd64.zip"
-	@echo ""
-	@echo "=== 三平台打包完成 ==="
-	@ls -lh $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-amd64.tar.gz
-	@ls -lh $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-linux-arm64.tar.gz
-	@ls -lh $(DIST_DIR)/$(PROJECT)-v$(DIST_VERSION)-windows-amd64.zip
-	@echo ""
+# ── 正式发行包 ──────────────────────────────────────────
+# 唯一的发行链路：release.sh → build.sh → make-installer.sh
+# 产物见 dist/，Linux 交付物是 gridsim-install-v*-linux-{amd64,arm64}.sh
+dist:
+	bash release.sh
 
 # ── .deb 打包 ───────────────────────────────────────────
 deb-amd64: build-linux-amd64
