@@ -67,7 +67,11 @@ func (h *EnOSHandler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, response)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		slog.Error("Failed to encode EnOS status response", "error", err)
+	}
 }
 
 // handleStart starts the EnOS provider.
