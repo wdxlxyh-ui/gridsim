@@ -1,0 +1,16 @@
+[
+  {
+    "id": "prj-example",
+    "name": "赤峰风电场",
+    "connection": {
+      "apigw_address": "ag-cn5.envisioniot.com",
+      "org_id": "YOUR_ORG_ID",
+      "access_key": "YOUR_ACCESS_KEY",
+      "secret_key": "YOUR_SECRET_KEY"
+    },
+    "points": [
+      { "id": "pt-example-1", "name": "风机有功", "asset_id": "YOUR_ASSET_ID", "point_id": "YOUR_POINT_ID", "unit": "kW" }
+    ],
+    "updated_at": "2026-01-01T00:00:00+08:00"
+  }
+]

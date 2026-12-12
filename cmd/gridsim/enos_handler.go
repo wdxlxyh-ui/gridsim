@@ -2,285 +2,305 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
-	"sync"
+	"strings"
+	"time"
 
 	"gridsim/internal/detail"
 	"gridsim/pkg/enos"
 )
 
-// EnOSHandler handles EnOS-related HTTP requests.
+// EnOSHandler serves the EnOS project API. Projects hold the connection and the point list.
+// Strategies start the feeds they need, so no separate start/stop step exists.
 type EnOSHandler struct {
-	mu           sync.RWMutex
-	configDir    string
-	client       *enos.Client
-	provider     *enos.Provider
-	connConfig   *enos.ConnectionConfig
-	replayConfig *enos.ProviderConfig
+	manager *enos.Manager
+	initErr error
 }
 
-// NewEnOSHandler creates a new EnOS handler.
+// NewEnOSHandler loads the project store from configDir/enos and sets detail.GlobalEnOSSource.
+// A load error does not stop the server. The EnOS endpoints then return 503 with the error.
 func NewEnOSHandler(configDir string) *EnOSHandler {
-	return &EnOSHandler{
-		configDir: filepath.Join(configDir, "enos"),
+	store, err := enos.OpenProjectStore(configDirEnOS(configDir))
+	if err != nil {
+		slog.Error("EnOS: failed to open project store", "error", err)
+		return &EnOSHandler{initErr: err}
 	}
+	m := enos.NewManager(store)
+	detail.GlobalEnOSSource = m.Source()
+	return &EnOSHandler{manager: m}
 }
 
-// Register registers EnOS API routes.
+func configDirEnOS(configDir string) string {
+	return filepath.Join(configDir, "enos")
+}
+
+// Register registers the EnOS routes.
 func (h *EnOSHandler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("/api/v1/enos/status", h.handleStatus)
-	mux.HandleFunc("/api/v1/enos/start", h.handleStart)
-	mux.HandleFunc("/api/v1/enos/stop", h.handleStop)
-	mux.HandleFunc("/api/v1/enos/cache-stats", h.handleCacheStats)
-	mux.HandleFunc("/api/v1/enos/config", h.handleConfig)
+	mux.HandleFunc("/api/v1/enos/projects", h.handleProjects)
+	mux.HandleFunc("/api/v1/enos/projects/", h.handleProject)
+	mux.HandleFunc("/api/v1/enos/feeds", h.handleFeeds)
 }
 
-// handleStatus returns current EnOS provider status.
-func (h *EnOSHandler) handleStatus(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
+// Stop stops all EnOS feeds. Call it on shutdown.
+func (h *EnOSHandler) Stop() {
+	if h.manager != nil {
+		h.manager.Close()
+		detail.GlobalEnOSSource = nil
 	}
+}
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+// enosConnectionDTO is a connection as returned by the API. The secret key is masked to its last 4 characters.
+type enosConnectionDTO struct {
+	ApigwAddress  string `json:"apigw_address"`
+	OrgID         string `json:"org_id"`
+	AccessKey     string `json:"access_key"`
+	SecretKeyHint string `json:"secret_key_hint"`
+	HasSecret     bool   `json:"has_secret"`
+}
 
-	response := map[string]interface{}{
-		"initialized": h.provider != nil,
-		"running":     h.provider != nil && h.provider.IsRunning(),
+type enosProjectDTO struct {
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	Connection enosConnectionDTO `json:"connection"`
+	Points     []enos.Point      `json:"points"`
+	UpdatedAt  time.Time         `json:"updated_at"`
+}
+
+// enosProjectInputDTO is the body of create and update. An empty secret_key keeps the stored key.
+type enosProjectInputDTO struct {
+	Name       string `json:"name"`
+	Connection struct {
+		ApigwAddress string `json:"apigw_address"`
+		OrgID        string `json:"org_id"`
+		AccessKey    string `json:"access_key"`
+		SecretKey    string `json:"secret_key"`
+	} `json:"connection"`
+	Points []enos.Point `json:"points"`
+}
+
+func (in enosProjectInputDTO) toInput() enos.ProjectInput {
+	return enos.ProjectInput{
+		Name: in.Name,
+		Connection: enos.Connection{
+			ApigwAddress: in.Connection.ApigwAddress,
+			OrgID:        in.Connection.OrgID,
+			AccessKey:    in.Connection.AccessKey,
+			SecretKey:    in.Connection.SecretKey,
+		},
+		Points: in.Points,
 	}
+}
 
-	if h.provider != nil {
-		response["last_fetch_ok"] = h.provider.LastFetchOK()
-		response["last_fetch_time"] = h.provider.LastFetchTime()
-		response["cache_stats"] = h.provider.GetCacheStats()
-	}
-
-	if h.connConfig != nil {
-		response["connection"] = map[string]interface{}{
-			"code":         h.connConfig.Code,
-			"apigw_address": h.connConfig.ApigwAddress,
-			"org_id":       h.connConfig.OrgID,
+func toProjectDTO(p enos.Project) enosProjectDTO {
+	hint := ""
+	if n := len(p.Connection.SecretKey); n > 0 {
+		if n > 4 {
+			hint = "****" + p.Connection.SecretKey[n-4:]
+		} else {
+			hint = "****"
 		}
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(response); err != nil {
-		slog.Error("Failed to encode EnOS status response", "error", err)
+	points := p.Points
+	if points == nil {
+		points = []enos.Point{}
+	}
+	return enosProjectDTO{
+		ID:   p.ID,
+		Name: p.Name,
+		Connection: enosConnectionDTO{
+			ApigwAddress:  p.Connection.ApigwAddress,
+			OrgID:         p.Connection.OrgID,
+			AccessKey:     p.Connection.AccessKey,
+			SecretKeyHint: hint,
+			HasSecret:     p.Connection.SecretKey != "",
+		},
+		Points:    points,
+		UpdatedAt: p.UpdatedAt,
 	}
 }
 
-// handleStart starts the EnOS provider.
-func (h *EnOSHandler) handleStart(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
+// ready reports whether the store loaded. It writes the error response when it did not.
+func (h *EnOSHandler) ready(w http.ResponseWriter) bool {
+	if h.manager == nil {
+		writeError(w, http.StatusServiceUnavailable, "EnOS 项目配置加载失败: "+h.initErr.Error())
+		return false
 	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	// Already running?
-	if h.provider != nil && h.provider.IsRunning() {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "already_running"})
-		return
-	}
-
-	// Load connection config
-	connPath := filepath.Join(h.configDir, "connection.json")
-	connConfig, err := enos.LoadConnectionConfig(connPath)
-	if err != nil {
-		slog.Error("Failed to load EnOS connection config", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to load connection config: "+err.Error())
-		return
-	}
-
-	// Load replay config
-	replayPath := filepath.Join(h.configDir, "replay.json")
-	replayConfig, err := enos.LoadProviderConfig(replayPath)
-	if err != nil {
-		slog.Error("Failed to load EnOS replay config", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to load replay config: "+err.Error())
-		return
-	}
-
-	// Create client
-	client := enos.NewClient(
-		connConfig.ApigwAddress,
-		connConfig.AccessKey,
-		connConfig.SecretKey,
-		connConfig.OrgID,
-	)
-
-	// Create and start provider
-	provider := enos.NewProvider(client, *replayConfig)
-	provider.Start()
-
-	h.client = client
-	h.provider = provider
-	h.connConfig = connConfig
-	h.replayConfig = replayConfig
-
-	// Set global provider for strategy execution
-	detail.GlobalEnOSProvider = provider
-
-	slog.Info("EnOS provider started", "site", connConfig.Code)
-	writeJSON(w, http.StatusOK, map[string]string{
-		"status":  "started",
-		"message": "EnOS provider started successfully",
-	})
+	return true
 }
 
-// handleStop stops the EnOS provider.
-func (h *EnOSHandler) handleStop(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
+// writeEnOSError maps store and manager errors to HTTP status codes.
+func writeEnOSError(w http.ResponseWriter, err error) {
+	var ve *enos.ValidationError
+	switch {
+	case errors.As(err, &ve):
+		writeError(w, http.StatusBadRequest, ve.Msg)
+	case errors.Is(err, enos.ErrNotFound), errors.Is(err, enos.ErrProjectNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
 	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if h.provider == nil {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "not_running"})
-		return
-	}
-
-	h.provider.Stop()
-	detail.GlobalEnOSProvider = nil
-
-	slog.Info("EnOS provider stopped")
-	writeJSON(w, http.StatusOK, map[string]string{
-		"status":  "stopped",
-		"message": "EnOS provider stopped successfully",
-	})
 }
 
-// handleCacheStats returns cache statistics.
-func (h *EnOSHandler) handleCacheStats(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+func (h *EnOSHandler) handleProjects(w http.ResponseWriter, r *http.Request) {
+	if !h.ready(w) {
 		return
 	}
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	if h.provider == nil {
-		writeError(w, http.StatusNotFound, "provider not initialized")
-		return
-	}
-
-	stats := h.provider.GetCacheStats()
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"cache_stats": stats,
-	})
-}
-
-// handleConfig returns current configuration.
-func (h *EnOSHandler) handleConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		h.handleGetConfig(w, r)
-	case http.MethodPut:
-		h.handlePutConfig(w, r)
+		list := h.manager.Store().List()
+		out := make([]enosProjectDTO, 0, len(list))
+		for _, p := range list {
+			out = append(out, toProjectDTO(p))
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"projects": out})
+	case http.MethodPost:
+		var in enosProjectInputDTO
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		p, err := h.manager.Store().Create(in.toInput())
+		if err != nil {
+			writeEnOSError(w, err)
+			return
+		}
+		slog.Info("EnOS project created", "id", p.ID, "name", p.Name)
+		writeJSON(w, http.StatusCreated, toProjectDTO(p))
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
-func (h *EnOSHandler) handleGetConfig(w http.ResponseWriter, r *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	response := map[string]interface{}{}
-
-	// Load connection config
-	connPath := filepath.Join(h.configDir, "connection.json")
-	if data, err := os.ReadFile(connPath); err == nil {
-		var conn map[string]interface{}
-		if json.Unmarshal(data, &conn) == nil {
-			// Don't expose secret key
-			if sk, ok := conn["secret_key"].(string); ok && len(sk) > 4 {
-				conn["secret_key"] = sk[len(sk)-4:]
-			}
-			response["connection"] = conn
-		}
+// handleProject routes /api/v1/enos/projects/{id} and its actions.
+func (h *EnOSHandler) handleProject(w http.ResponseWriter, r *http.Request) {
+	if !h.ready(w) {
+		return
 	}
-
-	// Load replay config
-	replayPath := filepath.Join(h.configDir, "replay.json")
-	if data, err := os.ReadFile(replayPath); err == nil {
-		var replay map[string]interface{}
-		if json.Unmarshal(data, &replay) == nil {
-			response["replay"] = replay
-		}
-	}
-
-	writeJSON(w, http.StatusOK, response)
-}
-
-func (h *EnOSHandler) handlePutConfig(w http.ResponseWriter, r *http.Request) {
-	var req map[string]interface{}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/enos/projects/")
+	parts := strings.SplitN(rest, "/", 2)
+	id := parts[0]
+	if id == "" {
+		writeError(w, http.StatusNotFound, "project id required")
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	// Stop provider if running
-	if h.provider != nil && h.provider.IsRunning() {
-		h.provider.Stop()
-		detail.GlobalEnOSProvider = nil
+	if len(parts) == 2 {
+		switch parts[1] {
+		case "test-connection":
+			h.testConnection(w, r, id)
+		case "test-point":
+			h.testPoint(w, r, id)
+		default:
+			writeError(w, http.StatusNotFound, "unknown action")
+		}
+		return
 	}
 
-	// Save connection config if provided
-	if conn, ok := req["connection"].(map[string]interface{}); ok {
-		connPath := filepath.Join(h.configDir, "connection.json")
-		data, err := json.MarshalIndent(conn, "", "  ")
+	switch r.Method {
+	case http.MethodGet:
+		p, ok := h.manager.Store().Get(id)
+		if !ok {
+			writeError(w, http.StatusNotFound, enos.ErrNotFound.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, toProjectDTO(p))
+	case http.MethodPut:
+		var in enosProjectInputDTO
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		p, err := h.manager.Store().Update(id, in.toInput())
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to marshal connection config")
+			writeEnOSError(w, err)
 			return
 		}
-		if err := os.WriteFile(connPath, data, 0600); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to save connection config")
+		// Feeds built on the old connection or point list must not keep running.
+		h.manager.InvalidateProject(id)
+		slog.Info("EnOS project updated", "id", p.ID, "name", p.Name)
+		writeJSON(w, http.StatusOK, toProjectDTO(p))
+	case http.MethodDelete:
+		if err := h.manager.Store().Delete(id); err != nil {
+			writeEnOSError(w, err)
 			return
 		}
+		h.manager.InvalidateProject(id)
+		slog.Info("EnOS project deleted", "id", id)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
-
-	// Save replay config if provided
-	if replay, ok := req["replay"].(map[string]interface{}); ok {
-		replayPath := filepath.Join(h.configDir, "replay.json")
-		data, err := json.MarshalIndent(replay, "", "  ")
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to marshal replay config")
-			return
-		}
-		if err := os.WriteFile(replayPath, data, 0644); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to save replay config")
-			return
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]string{
-		"status":  "saved",
-		"message": "Configuration saved successfully. Start the provider to apply changes.",
-	})
 }
 
-// Stop stops the provider (for graceful shutdown).
-func (h *EnOSHandler) Stop() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if h.provider != nil {
-		h.provider.Stop()
-		detail.GlobalEnOSProvider = nil
+func (h *EnOSHandler) testConnection(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
 	}
+	if err := h.manager.TestConnection(id); err != nil {
+		if errors.Is(err, enos.ErrProjectNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadGateway, "连接 EnOS 失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "message": "鉴权通过"})
+}
+
+type enosTestPointDTO struct {
+	AssetID       string `json:"asset_id"`
+	PointID       string `json:"point_id"`
+	WindowMinutes int    `json:"window_minutes"`
+}
+
+func (h *EnOSHandler) testPoint(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var in enosTestPointDTO
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	in.AssetID = strings.TrimSpace(in.AssetID)
+	in.PointID = strings.TrimSpace(in.PointID)
+	if in.AssetID == "" || in.PointID == "" {
+		writeError(w, http.StatusBadRequest, "资产 ID 和测点 ID 不能为空")
+		return
+	}
+	if in.WindowMinutes <= 0 {
+		in.WindowMinutes = 10
+	}
+	if in.WindowMinutes > 60 {
+		writeError(w, http.StatusBadRequest, "测试时间窗口不能超过 60 分钟")
+		return
+	}
+	res, err := h.manager.TestPoint(id, in.AssetID, in.PointID, time.Duration(in.WindowMinutes)*time.Minute)
+	if err != nil {
+		if errors.Is(err, enos.ErrProjectNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("拉取测点数据失败: %v", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *EnOSHandler) handleFeeds(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !h.ready(w) {
+		return
+	}
+	feeds := h.manager.Statuses()
+	writeJSON(w, http.StatusOK, map[string]interface{}{"feeds": feeds, "count": len(feeds)})
 }

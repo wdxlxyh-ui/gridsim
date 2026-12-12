@@ -1,7 +1,0 @@
-{
-  "code": "baotou_fe1",
-  "apigw_address": "ag-cn5.envisioniot.com",
-  "access_key": "YOUR_ACCESS_KEY",
-  "secret_key": "YOUR_SECRET_KEY",
-  "org_id": "YOUR_ORG_ID"
-}

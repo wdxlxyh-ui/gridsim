@@ -470,6 +470,13 @@ func (h *DetailHandler) putAutoChange(w http.ResponseWriter, r *http.Request, io
 		return
 	}
 
+	if model.StrategyType(req.Strategy) == model.StrategyEnOSReplay {
+		if err := NormalizeEnOSParams(&req.Params); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+
 	if model.StrategyType(req.Strategy) == model.StrategyCustomFormula {
 		ioas := parseCrossIOAList(req.Params.CustomIOAs)
 		if len(ioas) < 2 {
@@ -538,6 +545,13 @@ func (h *DetailHandler) batchAutoChange(w http.ResponseWriter, r *http.Request) 
 	if autoCfg.Params.PeriodMs > 0 && autoCfg.Params.PeriodMs < 100 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "period_ms must be >= 100"})
 		return
+	}
+
+	if model.StrategyType(autoCfg.Strategy) == model.StrategyEnOSReplay {
+		if err := NormalizeEnOSParams(&autoCfg.Params); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
 	}
 
 	success := 0

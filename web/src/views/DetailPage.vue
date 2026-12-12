@@ -697,37 +697,70 @@
             </el-form>
           </div>
         <div v-show="autoStrategyTab === 'enos_replay'">
+          <el-alert v-if="enosLegacy" type="warning" :closable="false" show-icon style="margin-bottom: 12px">
+            <template #title>此策略使用旧版资产ID/测点ID参数，请重新选择 EnOS 项目和测点后保存。</template>
+          </el-alert>
           <el-form label-width="100px" size="small">
-            <el-form-item label="EnOS资产ID">
-              <el-input v-model="autoForm.enos_asset_id" placeholder="如: KkQMfuGv" style="width: 280px" />
+            <el-form-item label="EnOS项目">
+              <el-select v-model="autoForm.enos_project_id" placeholder="选择项目" style="width: 320px" @change="autoForm.enos_point_ref = ''">
+                <el-option v-for="p in enosProjects" :key="p.id" :label="p.name" :value="p.id" />
+              </el-select>
+              <el-link type="primary" style="margin-left: 12px" @click="router.push('/enos')">管理项目</el-link>
             </el-form-item>
-            <el-form-item label="EnOS测点ID">
-              <el-input v-model="autoForm.enos_point_id" placeholder="如: WGEN.GenActivePW" style="width: 280px" />
+            <el-form-item label="测点">
+              <el-select v-model="autoForm.enos_point_ref" placeholder="选择测点" filterable :disabled="!autoForm.enos_project_id" style="width: 320px">
+                <el-option
+                  v-for="pt in enosPointsOfProject"
+                  :key="pt.id"
+                  :label="`${pt.name}（${pt.point_id}${pt.unit ? ' · ' + pt.unit : ''}）`"
+                  :value="pt.id"
+                />
+              </el-select>
             </el-form-item>
-            <el-form-item label="回放倍速">
-              <el-input-number v-model="autoForm.enos_replay_speed" :min="0.1" :max="10" :step="0.1" :precision="1" style="width: 200px" />
-              <span style="margin-left: 8px; font-size: 12px; color: #909399">倍速 (1.0=实时)</span>
+            <el-form-item label="模式">
+              <el-radio-group v-model="autoForm.enos_mode">
+                <el-radio-button label="realtime">实时跟随</el-radio-button>
+                <el-radio-button label="history">历史回放</el-radio-button>
+              </el-radio-group>
             </el-form-item>
-            <el-form-item label="缓冲时长(分)">
-              <el-input-number v-model="autoForm.enos_buffer_minutes" :min="5" :max="60" :step="5" style="width: 200px" />
-            </el-form-item>
+            <template v-if="autoForm.enos_mode === 'history'">
+              <el-form-item label="回放区间">
+                <el-date-picker
+                  v-model="enosRange"
+                  type="datetimerange"
+                  value-format="YYYY-MM-DD HH:mm:ss"
+                  range-separator="至"
+                  start-placeholder="开始"
+                  end-placeholder="结束"
+                  style="width: 380px"
+                />
+                <span style="margin-left: 8px; font-size: 12px; color: #909399">东八区</span>
+              </el-form-item>
+              <el-form-item label="回放倍速">
+                <el-input-number v-model="autoForm.enos_replay_speed" :min="0.1" :max="10" :step="0.5" :precision="1" style="width: 200px" />
+                <span style="margin-left: 8px; font-size: 12px; color: #909399">1.0 为原始速度，仅历史回放生效</span>
+              </el-form-item>
+              <el-form-item label="预读缓冲(分)">
+                <el-input-number v-model="autoForm.enos_buffer_minutes" :min="1" :max="1440" :step="5" style="width: 200px" />
+              </el-form-item>
+            </template>
             <el-form-item label="初始值">
               <el-input-number v-model="autoForm.enos_init_value" :step="1" style="width: 200px" />
+              <span style="margin-left: 8px; font-size: 12px; color: #909399">取到 EnOS 数据前写入一次</span>
             </el-form-item>
           </el-form>
           <el-alert type="info" :closable="false" show-icon>
             <template #title>
-              <span>从 EnOS 平台实时拉取指定资产和测点的历史数据，按照配置的回放参数进行时序回放。</span>
+              <span>实时跟随：测点跟随 EnOS 当前值，延迟约 2 分钟。历史回放：按所选区间的原始节奏（或倍速）重放。</span>
             </template>
           </el-alert>
           <div style="margin-top: 12px; padding: 12px; background: var(--el-fill-color-light); border-radius: 4px;">
             <div style="font-size: 13px; color: var(--el-text-color-secondary); line-height: 1.6;">
               <p style="margin: 0 0 8px 0"><strong>配置说明：</strong></p>
               <ul style="margin: 0; padding-left: 20px;">
-                <li>资产ID和测点ID可在 EnOS 平台的资产详情页查看</li>
-                <li>回放倍速：大于1加速回放，小于1减速，1.0为实时速度</li>
-                <li>缓冲时长：提前缓存的数据时间范围，影响启动延迟</li>
-                <li>需先在系统配置中配置 EnOS 连接信息</li>
+                <li>项目和测点在「EnOS 项目」页面维护，这里只需选择</li>
+                <li>数据通道随策略自动启动，策略停止一段时间后自动关闭</li>
+                <li>预读缓冲：历史回放提前加载的时长，只影响内存和拉取节奏</li>
               </ul>
             </div>
           </div>
@@ -760,6 +793,7 @@ import { ArrowDown, DataLine, MoreFilled, CopyDocument, SuccessFilled, CircleClo
 import PointTableEditor from '../components/PointTableEditor.vue'
 import CommandPanel from '../components/instance/CommandPanel.vue'
 import ClientStatusCard from '../components/instance/ClientStatusCard.vue'
+import { listEnOSProjects, type EnOSProject } from '../api/enos'
 import {
   getPoints, setPointValue, setAutoChange, getAutoChange, batchAutoChange,
   exportAutoConfig as fetchExport, importAutoConfig as fetchImport,
@@ -889,12 +923,46 @@ const autoForm = reactive({
   timestamp_low_ioa: 0,
   timestamp_mode: 'current',
   timestamp_format: 'seconds',
-  // EnOS 回放策略参数
-  enos_asset_id: '',
-  enos_point_id: '',
+  // EnOS 策略参数
+  enos_project_id: '',
+  enos_point_ref: '',
+  enos_mode: 'realtime',
+  enos_start_time: '',
+  enos_end_time: '',
   enos_replay_speed: 1.0,
   enos_buffer_minutes: 30,
   enos_init_value: 0,
+  enos_asset_id: '',
+  enos_point_id: '',
+})
+
+// EnOS 项目列表，打开 EnOS 策略标签页时加载
+const enosProjects = ref<EnOSProject[]>([])
+const enosPointsOfProject = computed(() => {
+  const p = enosProjects.value.find(x => x.id === autoForm.enos_project_id)
+  return p ? p.points : []
+})
+// 旧版参数（只有资产 ID 和测点 ID，没有项目引用）
+const enosLegacy = computed(() => !autoForm.enos_project_id && !!autoForm.enos_asset_id)
+// 回放区间用一个日期范围控件，映射到开始和结束两个字段
+const enosRange = computed<string[]>({
+  get: () => (autoForm.enos_start_time && autoForm.enos_end_time ? [autoForm.enos_start_time, autoForm.enos_end_time] : []),
+  set: (v: string[] | null) => {
+    autoForm.enos_start_time = v?.[0] || ''
+    autoForm.enos_end_time = v?.[1] || ''
+  },
+})
+
+async function loadEnOSProjects() {
+  try {
+    enosProjects.value = await listEnOSProjects()
+  } catch (e: any) {
+    ElMessage.error('加载 EnOS 项目失败: ' + (e?.response?.data?.error || e.message))
+  }
+}
+
+watch(autoStrategyTab, (tab) => {
+  if (tab === 'enos_replay') loadEnOSProjects()
 })
 
 // ---- CSV 文件列表 ----
@@ -1427,7 +1495,7 @@ const strategyCards = [
   { key: 'manual', icon: '✋', label: '手动置数', desc: '引擎不自动计算' },
   { key: 'custom', icon: '🧮', label: '自定义公式', desc: '四则运算表达式' },
   { key: 'timestamp', icon: '🕒', label: '时间戳', desc: '拆分写入高位和低位测点' },
-  { key: 'enos_replay', icon: '📡', label: 'EnOS回放', desc: '从EnOS平台实时拉取数据' },
+  { key: 'enos_replay', icon: '📡', label: 'EnOS回放', desc: 'EnOS实时跟随或历史回放' },
 ]
 
 // Strategy template presets
@@ -1516,6 +1584,8 @@ function resetAutoForm() {
       init_soc: 50, rated_cap: 100, power_ioa: 16385, integral_ms: 1000,
       init_energy: 0, stat_type: 0, energy_power_ioa: 16385, energy_period_ms: 1000,
       follow_ao_ioa: 0, api_init_value: 0,
+      enos_project_id: '', enos_point_ref: '', enos_mode: 'realtime', enos_start_time: '', enos_end_time: '',
+      enos_replay_speed: 1, enos_buffer_minutes: 30, enos_init_value: 0, enos_asset_id: '', enos_point_id: '',
       timestamp_high_ioa: 0, timestamp_low_ioa: 0,
       timestamp_mode: 'current', timestamp_format: 'seconds',
     })
@@ -1593,19 +1663,28 @@ case 'aofollow':
        params.period_ms = customForm.period_ms
        break
      case 'enos_replay':
-       if (!autoForm.enos_asset_id.trim()) {
-         ElMessage.error('请输入 EnOS 资产 ID')
+       if (!autoForm.enos_project_id) {
+         ElMessage.error('请选择 EnOS 项目')
          return
        }
-       if (!autoForm.enos_point_id.trim()) {
-         ElMessage.error('请输入 EnOS 测点 ID')
+       if (!autoForm.enos_point_ref) {
+         ElMessage.error('请选择 EnOS 测点')
          return
        }
-       params.enos_asset_id = autoForm.enos_asset_id.trim()
-       params.enos_point_id = autoForm.enos_point_id.trim()
-       params.enos_replay_speed = autoForm.enos_replay_speed
-       params.enos_buffer_minutes = autoForm.enos_buffer_minutes
+       params.enos_project_id = autoForm.enos_project_id
+       params.enos_point_ref = autoForm.enos_point_ref
+       params.enos_mode = autoForm.enos_mode
        params.enos_init_value = autoForm.enos_init_value
+       if (autoForm.enos_mode === 'history') {
+         if (!autoForm.enos_start_time || !autoForm.enos_end_time) {
+           ElMessage.error('请选择历史回放区间')
+           return
+         }
+         params.enos_start_time = autoForm.enos_start_time
+         params.enos_end_time = autoForm.enos_end_time
+         params.enos_replay_speed = autoForm.enos_replay_speed
+         params.enos_buffer_minutes = autoForm.enos_buffer_minutes
+       }
        break
    }
 

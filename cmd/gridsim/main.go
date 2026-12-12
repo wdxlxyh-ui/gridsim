@@ -243,6 +243,7 @@ func runServerMode() {
 	slog.Info("收到信号，正在关闭所有实例", "signal", sig)
 
 	mgr.StopAll()
+	ws.enosHandler.Stop()
 	httpSrv.Close()
 	slog.Info("管理服务已关闭")
 }
