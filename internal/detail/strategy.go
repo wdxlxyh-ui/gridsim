@@ -63,6 +63,8 @@ func (sr *strategyRunner) runOnce(cfg *model.AutoChangeConfig, state *strategySt
 	case model.StrategyManual:
 	case model.StrategyTimestamp:
 		sr.doTimestamp(cfg)
+	case model.StrategyEnOSReplay:
+		sr.doEnOSReplay(cfg, state)
 	}
 }
 
@@ -687,4 +689,76 @@ func (sr *strategyRunner) doTimestamp(cfg *model.AutoChangeConfig) {
 		"low", low,
 		"high_ioa", cfg.Params.TimestampHighIOA,
 		"low_ioa", cfg.Params.TimestampLowIOA)
+}
+
+
+// EnOSProvider 接口定义 EnOS 回放提供者需要实现的方法
+type EnOSProvider interface {
+	IsRunning() bool
+	ReplayNowMs() int64
+	GetValue(assetID, pointID string, currentTimeMs int64) (float64, bool)
+}
+
+// GlobalEnOSProvider 全局 EnOS 回放提供者实例
+var GlobalEnOSProvider EnOSProvider
+
+// doEnOSReplay 实现 EnOS 实时数据回放策略
+func (sr *strategyRunner) doEnOSReplay(cfg *model.AutoChangeConfig, state *strategyState) {
+	// 检查全局 Provider 是否初始化
+	if GlobalEnOSProvider == nil {
+		slog.Warn("EnOS回放策略: 全局Provider未初始化", "ioa", cfg.PointIOA)
+		return
+	}
+
+	// 检查 Provider 是否运行
+	if !GlobalEnOSProvider.IsRunning() {
+		slog.Warn("EnOS回放策略: Provider未运行", "ioa", cfg.PointIOA)
+		return
+	}
+
+	// 获取测点映射参数
+	assetID := cfg.Params.EnOSAssetID
+	pointID := cfg.Params.EnOSPointID
+
+	if assetID == "" || pointID == "" {
+		slog.Warn("EnOS回放策略: 未配置资产ID或测点ID",
+			"ioa", cfg.PointIOA,
+			"asset_id", assetID,
+			"point_id", pointID)
+		return
+	}
+
+	// 获取当前回放时刻
+	replayNowMs := GlobalEnOSProvider.ReplayNowMs()
+	if replayNowMs == 0 {
+		slog.Debug("EnOS回放策略: 尚无数据", "asset_id", assetID, "point_id", pointID)
+		return
+	}
+
+	// 从 Provider 获取值
+	value, ok := GlobalEnOSProvider.GetValue(assetID, pointID, replayNowMs)
+	if !ok {
+		slog.Debug("EnOS回放策略: 无数据",
+			"asset_id", assetID,
+			"point_id", pointID,
+			"replay_time_ms", replayNowMs)
+		return
+	}
+
+	// 获取目标测点
+	p, ok := sr.store.Get(cfg.PointIOA)
+	if !ok {
+		slog.Warn("EnOS回放策略: 目标测点不存在", "ioa", cfg.PointIOA)
+		return
+	}
+
+	// 更新测点值
+	sr.store.SetValue(cfg.PointIOA, value)
+	sr.publisher.Publish(p)
+
+	slog.Debug("EnOS回放策略: 已更新测点",
+		"ioa", cfg.PointIOA,
+		"asset_id", assetID,
+		"point_id", pointID,
+		"value", value)
 }

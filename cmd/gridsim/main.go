@@ -139,6 +139,7 @@ type webServer struct {
 	eventBus     *events.Bus
 	recorder     *recording.Recorder
 	trendStore   *trend.Store
+	enosHandler  *EnOSHandler
 }
 
 func runServerMode() {
@@ -209,6 +210,7 @@ func runServerMode() {
 		mgr: mgr, cfgDir: configDir, userConfigPath: userConfigPath, dbPath: dbPath,
 		userConfig: userCfg, proxyStore: proxyStore, trendStore: trendStore,
 		eventBus: events.NewBus(), recorder: recording.NewRecorder(filepath.Join(configDir, "recordings")),
+		enosHandler: NewEnOSHandler(configDir),
 	}
 	ws.registerRoutes(mux, configDir, httpAddr)
 
@@ -330,6 +332,11 @@ func (ws *webServer) registerRoutes(mux *http.ServeMux, configDir string, httpAd
 
 	// Python Microgrid (modbus_bridge) routes
 	ws.registerPyMicrogridRoutes(mux)
+
+	// EnOS replay routes
+	if ws.enosHandler != nil {
+		ws.enosHandler.Register(mux)
+	}
 
 	mux.Handle("/openapi.json", openapi.New(strings.TrimPrefix(httpAddr, ":")))
 	mux.HandleFunc("/api/v1/events", func(w http.ResponseWriter, r *http.Request) {

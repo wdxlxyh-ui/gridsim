@@ -696,6 +696,42 @@
              </el-form-item>
             </el-form>
           </div>
+        <div v-show="autoStrategyTab === 'enos_replay'">
+          <el-form label-width="100px" size="small">
+            <el-form-item label="EnOS资产ID">
+              <el-input v-model="autoForm.enos_asset_id" placeholder="如: KkQMfuGv" style="width: 280px" />
+            </el-form-item>
+            <el-form-item label="EnOS测点ID">
+              <el-input v-model="autoForm.enos_point_id" placeholder="如: WGEN.GenActivePW" style="width: 280px" />
+            </el-form-item>
+            <el-form-item label="回放倍速">
+              <el-input-number v-model="autoForm.enos_replay_speed" :min="0.1" :max="10" :step="0.1" :precision="1" style="width: 200px" />
+              <span style="margin-left: 8px; font-size: 12px; color: #909399">倍速 (1.0=实时)</span>
+            </el-form-item>
+            <el-form-item label="缓冲时长(分)">
+              <el-input-number v-model="autoForm.enos_buffer_minutes" :min="5" :max="60" :step="5" style="width: 200px" />
+            </el-form-item>
+            <el-form-item label="初始值">
+              <el-input-number v-model="autoForm.enos_init_value" :step="1" style="width: 200px" />
+            </el-form-item>
+          </el-form>
+          <el-alert type="info" :closable="false" show-icon>
+            <template #title>
+              <span>从 EnOS 平台实时拉取指定资产和测点的历史数据，按照配置的回放参数进行时序回放。</span>
+            </template>
+          </el-alert>
+          <div style="margin-top: 12px; padding: 12px; background: var(--el-fill-color-light); border-radius: 4px;">
+            <div style="font-size: 13px; color: var(--el-text-color-secondary); line-height: 1.6;">
+              <p style="margin: 0 0 8px 0"><strong>配置说明：</strong></p>
+              <ul style="margin: 0; padding-left: 20px;">
+                <li>资产ID和测点ID可在 EnOS 平台的资产详情页查看</li>
+                <li>回放倍速：大于1加速回放，小于1减速，1.0为实时速度</li>
+                <li>缓冲时长：提前缓存的数据时间范围，影响启动延迟</li>
+                <li>需先在系统配置中配置 EnOS 连接信息</li>
+              </ul>
+            </div>
+          </div>
+        </div>
 <template #footer>
          <div style="display: flex; justify-content: space-between; align-items: center">
            <span v-if="batchMode" style="font-size: 12px; color: #909399">已选 {{ Object.keys(selectedIoas).length }} 个测点，策略将应用到所有选中测点</span>
@@ -853,6 +889,12 @@ const autoForm = reactive({
   timestamp_low_ioa: 0,
   timestamp_mode: 'current',
   timestamp_format: 'seconds',
+  // EnOS 回放策略参数
+  enos_asset_id: '',
+  enos_point_id: '',
+  enos_replay_speed: 1.0,
+  enos_buffer_minutes: 30,
+  enos_init_value: 0,
 })
 
 // ---- CSV 文件列表 ----
@@ -1385,6 +1427,7 @@ const strategyCards = [
   { key: 'manual', icon: '✋', label: '手动置数', desc: '引擎不自动计算' },
   { key: 'custom', icon: '🧮', label: '自定义公式', desc: '四则运算表达式' },
   { key: 'timestamp', icon: '🕒', label: '时间戳', desc: '拆分写入高位和低位测点' },
+  { key: 'enos_replay', icon: '📡', label: 'EnOS回放', desc: '从EnOS平台实时拉取数据' },
 ]
 
 // Strategy template presets
@@ -1549,6 +1592,21 @@ case 'aofollow':
        params.custom_formula = customFormulaPreview.value
        params.period_ms = customForm.period_ms
        break
+     case 'enos_replay':
+       if (!autoForm.enos_asset_id.trim()) {
+         ElMessage.error('请输入 EnOS 资产 ID')
+         return
+       }
+       if (!autoForm.enos_point_id.trim()) {
+         ElMessage.error('请输入 EnOS 测点 ID')
+         return
+       }
+       params.enos_asset_id = autoForm.enos_asset_id.trim()
+       params.enos_point_id = autoForm.enos_point_id.trim()
+       params.enos_replay_speed = autoForm.enos_replay_speed
+       params.enos_buffer_minutes = autoForm.enos_buffer_minutes
+       params.enos_init_value = autoForm.enos_init_value
+       break
    }
 
   if (params.period_ms && params.period_ms < 100) {
@@ -1579,6 +1637,7 @@ function strategyLabel(s: string): string {
   const map: Record<string, string> = {
     increment: '递增', random: '随机', csv: 'CSV', max: 'MAX',
     min: 'MIN', soc: 'SOC', energy: '电量', aofollow: 'AO关联', apiupdate: '接口更新', manual: '手动', timestamp: '时间戳',
+    enos_replay: 'EnOS回放',
   }
   return map[s] || s
 }

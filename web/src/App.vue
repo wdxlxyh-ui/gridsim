@@ -84,7 +84,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Grid, Setting, Monitor, DataLine, Fold, ArrowDown, Connection, Search, Lock } from '@element-plus/icons-vue'
+import { Grid, Setting, Monitor, DataLine, Fold, ArrowDown, Connection, Search, Lock, Cloudy } from '@element-plus/icons-vue'
 import { getStatus, clearToken, type GlobalStatus } from './api'
 import OnboardingGuide from './components/OnboardingGuide.vue'
 import AppLogo from './components/AppLogo.vue'
@@ -119,6 +119,7 @@ const menuItems = [
   { path: '/monitor', label: '运行监控', icon: Monitor },
   { path: '/trend', label: '实时趋势', icon: DataLine },
   { path: '/proxy', label: '接口测试', icon: Connection },
+  { path: '/enos', label: 'EnOS配置', icon: Cloudy, adminOnly: true },
   { path: '/advanced', label: '高级操作', icon: Lock, adminOnly: true },
 ]
 

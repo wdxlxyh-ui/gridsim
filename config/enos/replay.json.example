@@ -1,0 +1,26 @@
+{
+  "enabled": true,
+  "fetch_interval_sec": 60,
+  "lookback_sec": 120,
+  "delay_sec": 30,
+  "target_lag_sec": 120,
+  "replay_start_time": "",
+  "subscriptions": [
+    {
+      "asset_id": "KkQMfuGv",
+      "point_ids": ["WGEN.GenActivePW", "WNAC.TheoryActivePW"]
+    },
+    {
+      "asset_id": "sb7U1v3b",
+      "point_ids": ["METER.ActivePW"]
+    },
+    {
+      "asset_id": "Edqj7apm",
+      "point_ids": ["LD.ActivePW"]
+    },
+    {
+      "asset_id": "okezJPTC",
+      "point_ids": ["BS.ActivePW", "BS.Soc"]
+    }
+  ]
+}

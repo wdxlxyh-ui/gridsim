@@ -17,6 +17,7 @@ const (
 	StrategyManual        StrategyType = "manual"
 	StrategyCustomFormula StrategyType = "custom"
 	StrategyTimestamp     StrategyType = "timestamp"
+	StrategyEnOSReplay    StrategyType = "enos_replay" // EnOS实时数据回放策略
 )
 
 type StrategyParams struct {
@@ -50,6 +51,12 @@ type StrategyParams struct {
 	TimestampFormat  string  `json:"timestamp_format,omitempty"`  // 时间戳格式：seconds, milliseconds
 	TimestampHighIOA uint32  `json:"timestamp_high_ioa,omitempty"` // 时间戳高位测点IOA
 	TimestampLowIOA  uint32  `json:"timestamp_low_ioa,omitempty"`  // 时间戳低位测点IOA
+	// EnOS 回放参数
+	EnOSAssetID       string  `json:"enos_asset_id,omitempty"`        // EnOS资产ID
+	EnOSPointID       string  `json:"enos_point_id,omitempty"`        // EnOS测点ID
+	EnOSReplaySpeed   float64 `json:"enos_replay_speed,omitempty"`    // 回放倍速 (0.1-10)
+	EnOSBufferMinutes int     `json:"enos_buffer_minutes,omitempty"`  // 缓冲时长(分钟)
+	EnOSInitValue     float64 `json:"enos_init_value,omitempty"`      // 初始值
 }
 
 type AutoChangeConfig struct {
