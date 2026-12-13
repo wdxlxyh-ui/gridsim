@@ -68,6 +68,11 @@ func newEnOSHarness(t *testing.T, reader *fakeReader) *enosHarness {
 	store := library.NewStore([]*config.Point{{
 		IOA: 1, Name: "EnOS测点", ValueType: config.VTFloat, PointType: config.TypeAI, Efficient: 1,
 	}})
+	return newEnOSHarnessWithStore(t, reader, store)
+}
+
+func newEnOSHarnessWithStore(t *testing.T, reader *fakeReader, store *library.Store) *enosHarness {
+	t.Helper()
 	pub := &mockPublisher{}
 	h := &enosHarness{
 		runner: newStrategyRunner(store, pub, t.TempDir(), "inst-1", nil),
@@ -450,5 +455,156 @@ func TestRunOnceDispatchesEnOSStrategy(t *testing.T) {
 	h.runner.runOnce(realtimeCfg(nil), &strategyState{})
 	if h.value() != 11 {
 		t.Fatalf("runOnce did not reach the EnOS strategy: value = %v", h.value())
+	}
+}
+
+func TestNormalizeEnOSParamsOutputMode(t *testing.T) {
+	tests := []struct {
+		name       string
+		params     model.StrategyParams
+		wantErr    bool
+		wantMode   string
+		wantTarget uint32
+	}{
+		{
+			name:     "default_is_direct",
+			params:   model.StrategyParams{EnOSProjectID: "p1", EnOSPointRef: "pt1"},
+			wantErr:  false,
+			wantMode: "direct",
+		},
+		{
+			name:       "min_with_target",
+			params:     model.StrategyParams{EnOSProjectID: "p1", EnOSPointRef: "pt1", EnOSOutputMode: "min_with_target", EnOSTargetIOA: 10001},
+			wantErr:    false,
+			wantMode:   "min_with_target",
+			wantTarget: 10001,
+		},
+		{
+			name:       "max_with_target",
+			params:     model.StrategyParams{EnOSProjectID: "p1", EnOSPointRef: "pt1", EnOSOutputMode: "max_with_target", EnOSTargetIOA: 10002},
+			wantErr:    false,
+			wantMode:   "max_with_target",
+			wantTarget: 10002,
+		},
+		{
+			name:    "min_without_target",
+			params:  model.StrategyParams{EnOSProjectID: "p1", EnOSPointRef: "pt1", EnOSOutputMode: "min_with_target"},
+			wantErr: true,
+		},
+		{
+			name:    "unknown_mode",
+			params:  model.StrategyParams{EnOSProjectID: "p1", EnOSPointRef: "pt1", EnOSOutputMode: "unknown"},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := tt.params
+			err := NormalizeEnOSParams(&p)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("want error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if p.EnOSOutputMode != tt.wantMode {
+				t.Errorf("EnOSOutputMode = %q, want %q", p.EnOSOutputMode, tt.wantMode)
+			}
+			if p.EnOSTargetIOA != tt.wantTarget {
+				t.Errorf("EnOSTargetIOA = %d, want %d", p.EnOSTargetIOA, tt.wantTarget)
+			}
+		})
+	}
+}
+
+func TestEnOSOutputModeMinWithTarget(t *testing.T) {
+	// EnOS 回放值 = 100, 目标测点值 = 80, 取小后 = 80
+	r := &fakeReader{value: func(int64) (float64, bool) { return 100, true }}
+	// 创建包含两个测点的 store
+	store := library.NewStore([]*config.Point{
+		{IOA: 1, Name: "EnOS测点", ValueType: config.VTFloat, PointType: config.TypeAI, Efficient: 1},
+		{IOA: 20001, Name: "目标测点", ValueType: config.VTFloat, PointType: config.TypeAI, Efficient: 1},
+	})
+	store.SetValue(20001, 80) // 设置目标测点值为 80
+
+	h := newEnOSHarnessWithStore(t, r, store)
+
+	cfg := &model.AutoChangeConfig{PointIOA: 1, Strategy: model.StrategyEnOSReplay, Enabled: true,
+		Params: model.StrategyParams{
+			EnOSProjectID:     "proj-1",
+			EnOSPointRef:      "pt-1",
+			EnOSOutputMode:    "min_with_target",
+			EnOSTargetIOA:     20001,
+		}}
+	h.runner.doEnOSReplay(cfg, &strategyState{})
+	if h.value() != 80 {
+		t.Fatalf("min(100, 80) = %v, want 80", h.value())
+	}
+}
+
+func TestEnOSOutputModeMaxWithTarget(t *testing.T) {
+	// EnOS 回放值 = 50, 目标测点值 = 80, 取大后 = 80
+	r := &fakeReader{value: func(int64) (float64, bool) { return 50, true }}
+	// 创建包含两个测点的 store
+	store := library.NewStore([]*config.Point{
+		{IOA: 1, Name: "EnOS测点", ValueType: config.VTFloat, PointType: config.TypeAI, Efficient: 1},
+		{IOA: 20001, Name: "目标测点", ValueType: config.VTFloat, PointType: config.TypeAI, Efficient: 1},
+	})
+	store.SetValue(20001, 80) // 设置目标测点值为 80
+
+	h := newEnOSHarnessWithStore(t, r, store)
+
+	cfg := &model.AutoChangeConfig{PointIOA: 1, Strategy: model.StrategyEnOSReplay, Enabled: true,
+		Params: model.StrategyParams{
+			EnOSProjectID:     "proj-1",
+			EnOSPointRef:      "pt-1",
+			EnOSOutputMode:    "max_with_target",
+			EnOSTargetIOA:     20001,
+		}}
+	h.runner.doEnOSReplay(cfg, &strategyState{})
+	if h.value() != 80 {
+		t.Fatalf("max(50, 80) = %v, want 80", h.value())
+	}
+}
+
+func TestEnOSOutputModeDirectIgnoresTarget(t *testing.T) {
+	// 直接模式忽略目标测点
+	r := &fakeReader{value: func(int64) (float64, bool) { return 100, true }}
+	h := newEnOSHarness(t, r)
+	// 设置目标测点值为 50
+	h.store.SetValue(20001, 50)
+
+	cfg := &model.AutoChangeConfig{PointIOA: 1, Strategy: model.StrategyEnOSReplay, Enabled: true,
+		Params: model.StrategyParams{
+			EnOSProjectID:     "proj-1",
+			EnOSPointRef:      "pt-1",
+			EnOSOutputMode:    "direct",
+			EnOSTargetIOA:     20001, // 应该被忽略
+		}}
+	h.runner.doEnOSReplay(cfg, &strategyState{})
+	if h.value() != 100 {
+		t.Fatalf("direct mode = %v, want 100", h.value())
+	}
+}
+
+func TestEnOSOutputModeMinWithoutTargetValue(t *testing.T) {
+	// 目标测点不存在时，使用回放值
+	r := &fakeReader{value: func(int64) (float64, bool) { return 100, true }}
+	h := newEnOSHarness(t, r)
+	// 不设置目标测点
+
+	cfg := &model.AutoChangeConfig{PointIOA: 1, Strategy: model.StrategyEnOSReplay, Enabled: true,
+		Params: model.StrategyParams{
+			EnOSProjectID:     "proj-1",
+			EnOSPointRef:      "pt-1",
+			EnOSOutputMode:    "min_with_target",
+			EnOSTargetIOA:     99999, // 不存在的测点
+		}}
+	h.runner.doEnOSReplay(cfg, &strategyState{})
+	if h.value() != 100 {
+		t.Fatalf("missing target = %v, want 100 (fallback to enos value)", h.value())
 	}
 }

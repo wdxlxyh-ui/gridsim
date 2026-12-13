@@ -60,6 +60,8 @@ type StrategyParams struct {
 	EnOSReplaySpeed   float64 `json:"enos_replay_speed,omitempty"`   // 历史回放倍速 (0.1-10)，仅历史模式生效
 	EnOSBufferMinutes int     `json:"enos_buffer_minutes,omitempty"` // 历史模式预读缓冲(分钟)
 	EnOSInitValue     float64 `json:"enos_init_value,omitempty"`     // 初始值：取到 EnOS 数据前写入一次
+	EnOSOutputMode    string  `json:"enos_output_mode,omitempty"`    // 输出模式：direct(直接写入，默认) | min_with_target(与目标测点取小)
+	EnOSTargetIOA     uint32  `json:"enos_target_ioa,omitempty"`     // 目标测点 IOA，用于取小计算
 	// 旧版参数：直接填写资产 ID 和测点 ID，仅为兼容保留，新配置请使用项目和测点引用
 	EnOSAssetID string `json:"enos_asset_id,omitempty"`
 	EnOSPointID string `json:"enos_point_id,omitempty"`

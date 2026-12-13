@@ -64,6 +64,18 @@ func NormalizeEnOSParams(p *model.StrategyParams) error {
 		return fmt.Errorf("请选择 EnOS 项目和测点")
 	}
 
+	// 输出模式校验
+	switch p.EnOSOutputMode {
+	case "", "direct":
+		p.EnOSOutputMode = "direct"
+	case "min_with_target", "max_with_target":
+		if p.EnOSTargetIOA == 0 {
+			return fmt.Errorf("输出模式 %q 需要指定目标测点", p.EnOSOutputMode)
+		}
+	default:
+		return fmt.Errorf("输出模式无效：%q，只能是 direct、min_with_target 或 max_with_target", p.EnOSOutputMode)
+	}
+
 	// EnOS data is second-level, so EnOS strategies default to a 1 s tick.
 	if p.PeriodMs == 0 {
 		p.PeriodMs = enosDefaultPeriodMs
@@ -241,6 +253,24 @@ func (sr *strategyRunner) doEnOSReplay(cfg *model.AutoChangeConfig, state *strat
 
 // enosWrite writes a value when it differs from the last one written by this run.
 func (sr *strategyRunner) enosWrite(cfg *model.AutoChangeConfig, st *enosRunState, value float64) {
+	// 根据输出模式处理值
+	switch cfg.Params.EnOSOutputMode {
+	case "min_with_target":
+		if cfg.Params.EnOSTargetIOA != 0 {
+			if targetPoint, ok := sr.store.Get(cfg.Params.EnOSTargetIOA); ok {
+				value = min(value, targetPoint.Value)
+			}
+		}
+	case "max_with_target":
+		if cfg.Params.EnOSTargetIOA != 0 {
+			if targetPoint, ok := sr.store.Get(cfg.Params.EnOSTargetIOA); ok {
+				value = max(value, targetPoint.Value)
+			}
+		}
+	case "direct", "":
+		// 直接使用回放值
+	}
+
 	st.initApplied = true
 	if st.written && st.lastWritten == value {
 		return
