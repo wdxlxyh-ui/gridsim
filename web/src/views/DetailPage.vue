@@ -748,6 +748,31 @@
               <el-input-number v-model="autoForm.enos_init_value" :step="1" style="width: 200px" />
               <span style="margin-left: 8px; font-size: 12px; color: #909399">取到 EnOS 数据前写入一次</span>
             </el-form-item>
+            <el-form-item label="输出模式">
+              <el-select v-model="autoForm.enos_output_mode" style="width: 200px" @change="onEnOSOutputModeChange">
+                <el-option label="直接写入" value="direct" />
+                <el-option label="与目标测点取小" value="min_with_target" />
+                <el-option label="与目标测点取大" value="max_with_target" />
+              </el-select>
+              <span style="margin-left: 8px; font-size: 12px; color: #909399">
+                {{ autoForm.enos_output_mode === 'direct' ? '直接写入回放值' : 
+                   autoForm.enos_output_mode === 'min_with_target' ? '回放值与目标值取较小者' : 
+                   '回放值与目标值取较大者' }}
+              </span>
+            </el-form-item>
+            <el-form-item v-if="autoForm.enos_output_mode !== 'direct'" label="目标测点">
+              <el-select v-model="autoForm.enos_target_ioa" placeholder="选择测点" filterable style="width: 200px">
+                <el-option
+                  v-for="pt in points"
+                  :key="pt.ioa"
+                  :label="`${pt.name} (${pt.ioa})`"
+                  :value="pt.ioa"
+                />
+              </el-select>
+              <span style="margin-left: 8px; font-size: 12px; color: #909399">
+                {{ autoForm.enos_output_mode === 'min_with_target' ? '回放值与此测点值取较小者写入' : '回放值与此测点值取较大者写入' }}
+              </span>
+            </el-form-item>
           </el-form>
           <el-alert type="info" :closable="false" show-icon>
             <template #title>
@@ -932,6 +957,8 @@ const autoForm = reactive({
   enos_replay_speed: 1.0,
   enos_buffer_minutes: 30,
   enos_init_value: 0,
+  enos_output_mode: 'direct',
+  enos_target_ioa: 0,
   enos_asset_id: '',
   enos_point_id: '',
 })
@@ -953,6 +980,13 @@ const enosRange = computed<string[]>({
   },
 })
 
+// EnOS 输出模式变更处理
+const onEnOSOutputModeChange = () => {
+  // 切换到直接模式时清空目标测点
+  if (autoForm.enos_output_mode === 'direct') {
+    autoForm.enos_target_ioa = 0
+  }
+}
 async function loadEnOSProjects() {
   try {
     enosProjects.value = await listEnOSProjects()
@@ -1585,7 +1619,9 @@ function resetAutoForm() {
       init_energy: 0, stat_type: 0, energy_power_ioa: 16385, energy_period_ms: 1000,
       follow_ao_ioa: 0, api_init_value: 0,
       enos_project_id: '', enos_point_ref: '', enos_mode: 'realtime', enos_start_time: '', enos_end_time: '',
-      enos_replay_speed: 1, enos_buffer_minutes: 30, enos_init_value: 0, enos_asset_id: '', enos_point_id: '',
+      enos_replay_speed: 1, enos_buffer_minutes: 30, enos_init_value: 0, 
+      enos_output_mode: 'direct', enos_target_ioa: 0,
+      enos_asset_id: '', enos_point_id: '',
       timestamp_high_ioa: 0, timestamp_low_ioa: 0,
       timestamp_mode: 'current', timestamp_format: 'seconds',
     })
@@ -1675,6 +1711,10 @@ case 'aofollow':
        params.enos_point_ref = autoForm.enos_point_ref
        params.enos_mode = autoForm.enos_mode
        params.enos_init_value = autoForm.enos_init_value
+       params.enos_output_mode = autoForm.enos_output_mode
+       if (autoForm.enos_output_mode !== 'direct' && autoForm.enos_target_ioa) {
+         params.enos_target_ioa = autoForm.enos_target_ioa
+       }
        if (autoForm.enos_mode === 'history') {
          if (!autoForm.enos_start_time || !autoForm.enos_end_time) {
            ElMessage.error('请选择历史回放区间')
