@@ -86,6 +86,9 @@
             <el-col :span="8"><el-form-item label="最小功率(kW)"><el-input-number v-model="dev['PUB_CONN.MinChargePW']" :min="0" style="width:100%" /></el-form-item></el-col>
             <el-col :span="8"><el-form-item label="充电系数"><el-input-number v-model="dev.charge_factor" :min="0" :max="2" :step="0.1" :precision="2" style="width:100%" /></el-form-item></el-col>
           </el-row>
+          <el-row :gutter="12">
+            <el-col :span="8"><el-form-item label="线损(%)"><el-input-number v-model="dev.lineLoss" :min="0" :max="20" :step="0.5" :precision="1" style="width:100%" /></el-form-item></el-col>
+          </el-row>
           <el-form-item label="充电时段">
             <div v-for="(sch, si) in (dev.charge_schedule || [])" :key="si" style="display:flex;gap:8px;margin-bottom:4px;align-items:center">
               <el-input v-model="sch.start" placeholder="开始 HH:MM" style="width:120px" />
@@ -106,6 +109,7 @@
           <el-row :gutter="12">
             <el-col :span="8"><el-form-item label="出力模式"><el-select v-model="dev.mode" style="width:100%"><el-option :value="0" label="CSV曲线回放" /><el-option :value="1" label="随机波动" /></el-select></el-form-item></el-col>
             <el-col :span="8" v-if="dev.mode === 0"><el-form-item label="CSV文件"><el-select v-model="dev.csv_file" style="width:100%" allow-create filterable><el-option v-for="f in curveFiles" :key="f" :value="f" :label="f" /></el-select></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="线损(%)"><el-input-number v-model="dev.lineLoss" :min="0" :max="20" :step="0.5" :precision="1" style="width:100%" /></el-form-item></el-col>
           </el-row>
         </el-form>
         <!-- Wind -->
@@ -128,12 +132,16 @@
             <el-col :span="8"><el-form-item label="目标测点"><el-input-number v-model="dev.enos_target_ioa" :min="0" style="width:100%" /></el-form-item></el-col>
             <el-col :span="8"><el-form-item label="初始值(kW)"><el-input-number v-model="dev.enos_init_value" style="width:100%" /></el-form-item></el-col>
           </el-row>
+          <el-row :gutter="12">
+            <el-col :span="8"><el-form-item label="线损(%)"><el-input-number v-model="dev.lineLoss" :min="0" :max="20" :step="0.5" :precision="1" style="width:100%" /></el-form-item></el-col>
+          </el-row>
         </el-form>
         <!-- Meter -->
         <el-form v-if="devType.key === 'Meter'" label-width="110px" :disabled="disabled" size="small">
           <el-row :gutter="12">
             <el-col :span="8"><el-form-item label="设备标识"><el-input v-model="dev.DeviceKey" /></el-form-item></el-col>
             <el-col :span="8"><el-form-item label="Slave ID"><el-input-number v-model="dev.slave_id" :min="1" :max="247" style="width:100%" /></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="线损(%)"><el-input-number v-model="dev.lineLoss" :min="0" :max="20" :step="0.5" :precision="1" style="width:100%" /></el-form-item></el-col>
           </el-row>
         </el-form>
       </div>
@@ -257,12 +265,12 @@ function removeDevice(type: string, idx: number) {
 function createDefault(type: string): any {
   const nextId = getDevices(type).length + 1
   switch (type) {
-    case 'Meter': return { DeviceKey: `Meter_${String(nextId).padStart(2,'0')}`, slave_id: nextSlaveId() }
-    case 'PV': return { DeviceKey: `PV_${String(nextId).padStart(2,'0')}`, ratedPower: 100, mode: 1, csv_file: '', slave_id: nextSlaveId() }
-    case 'BESS': return { DeviceKey: `BESS_${String(nextId).padStart(2,'0')}`, ratedCapacity: 200, maxChargePower: 100, maxDischargePower: 100, socMax: 100, socMin: 0, initial_soc: 0.5, voltage_nominal: 48, resistance: 0.01, chargeEfficiency: 95, dischargeEfficiency: 95, slave_id: nextSlaveId() }
-    case 'EV': return { DeviceKey: `EV_${String(nextId).padStart(2,'0')}`, 'PUB_CONN.RatedPW': 22, 'PUB_CONN.MinChargePW': 0, charge_factor: 1.0, charge_schedule: [{ start: '08:00', stop: '10:00' }], charger_type: 'AC', power_factor: 0.95, phase_mode: 3, voltage: 220, slave_id: nextSlaveId() }
-    case 'Load': return { DeviceKey: `LOAD_${String(nextId).padStart(3,'0')}`, base_power: 50, mode: 0, csv_file: 'load_curve.csv', slave_id: nextSlaveId() }
-    case 'Wind': return { DeviceKey: `WT_${String(nextId).padStart(2,'0')}`, ratedPower: 2000, mode: 1, slave_id: nextSlaveId() }
+    case 'Meter': return { DeviceKey: `Meter_${String(nextId).padStart(2,'0')}`, slave_id: nextSlaveId(), lineLoss: 2 }
+    case 'PV': return { DeviceKey: `PV_${String(nextId).padStart(2,'0')}`, ratedPower: 100, mode: 1, csv_file: '', slave_id: nextSlaveId(), lineLoss: 2 }
+    case 'BESS': return { DeviceKey: `BESS_${String(nextId).padStart(2,'0')}`, ratedCapacity: 200, maxChargePower: 100, maxDischargePower: 100, socMax: 100, socMin: 0, initial_soc: 0.5, voltage_nominal: 48, resistance: 0.01, chargeEfficiency: 95, dischargeEfficiency: 95, slave_id: nextSlaveId(), lineLoss: 2 }
+    case 'EV': return { DeviceKey: `EV_${String(nextId).padStart(2,'0')}`, 'PUB_CONN.RatedPW': 22, 'PUB_CONN.MinChargePW': 0, charge_factor: 1.0, charge_schedule: [{ start: '08:00', stop: '10:00' }], charger_type: 'AC', power_factor: 0.95, phase_mode: 3, voltage: 220, slave_id: nextSlaveId(), lineLoss: 2 }
+    case 'Load': return { DeviceKey: `LOAD_${String(nextId).padStart(3,'0')}`, base_power: 50, mode: 0, csv_file: 'load_curve.csv', slave_id: nextSlaveId(), lineLoss: 2 }
+    case 'Wind': return { DeviceKey: `WT_${String(nextId).padStart(2,'0')}`, ratedPower: 2000, mode: 1, slave_id: nextSlaveId(), lineLoss: 2 }
     default: return {}
   }
 }

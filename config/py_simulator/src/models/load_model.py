@@ -16,9 +16,15 @@ class LoadModel:
         self.power_curve = {}
         self.start_hour = start_hour
         self.start_time = time.time()
+        
+        # Line loss (percentage, e.g., 2 = 2% loss)
+        # For load: meter reads higher than actual consumption
+        loss = config.get('lineLoss', 0)
+        self.line_loss = loss / 100.0 if loss > 0.01 else loss  # Support both 2 and 0.02
+        
         if self.mode == 0 and self.csv_file:
             self.load_power_curve()
-        logger.info(f"LoadModel initialized for {config.get('DeviceKey')}: base_power = {self.base_power} kW, Mode = {self.mode}, Start hour = {self.start_hour}")
+        logger.info(f"LoadModel initialized for {config.get('DeviceKey')}: base_power = {self.base_power} kW, Mode = {self.mode}, lineLoss = {self.line_loss*100:.1f}%, Start hour = {self.start_hour}")
 
     def load_power_curve(self):
         if not os.path.exists(self.csv_file):
@@ -80,5 +86,9 @@ class LoadModel:
             logger.error(f"Error in LoadModel update for {self.config.get('DeviceKey')}: {str(e)}")
             self.power = 0.0
 
-        logger.info(f"LoadModel update: Power = {self.power} kW")
-        return {'Load.Power': self.power}
+        # Apply line loss: for load, meter reads higher than actual consumption
+        # reported_power = actual_power / (1 - line_loss)
+        reported_power = self.power / (1 - self.line_loss) if self.line_loss < 1 else self.power
+
+        logger.info(f"LoadModel update: Power = {self.power} kW (actual), {reported_power:.2f} kW (reported with {self.line_loss*100:.1f}% loss)")
+        return {'Load.Power': reported_power}

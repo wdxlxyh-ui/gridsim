@@ -12,6 +12,12 @@ class EVModel:
         self.min_charge_pw = config.get('PUB_CONN.MinChargePW', 0.0)
         self.charge_factor = config.get('charge_factor', 1.0)
         self.charge_pw = 0.0
+        
+        # Line loss (percentage, e.g., 2 = 2% loss)
+        # For EV charging: meter reads higher than actual power delivered to EV
+        loss = config.get('lineLoss', 0)
+        self.line_loss = loss / 100.0 if loss > 0.01 else loss  # Support both 2 and 0.02
+        
         self.charge_energy_kwh = 0.0
         self.state = 0
         self.start = 0
@@ -136,9 +142,14 @@ class EVModel:
             devices_data[device_key]['data'][18] = self.state
             devices_data[device_key]['data'][20] = self.phase_mode
             devices_data[device_key]['data'][22] = self.voltage * 100
-            logger.info(f"EVModel update: ChargePW = {self.charge_pw} kW, p_limit = {p_limit} kW, Currents = {self.current_l1:.1f}A/{self.current_l2:.1f}A/{self.current_l3:.1f}A, Energy = {self.charge_energy_kwh:.2f} kWh, Start = {self.start}, Stop = {self.stop}, OEM = {self.oem_state}, Ctrl = {self.ctrl_state}, PhaseMode = {'Single' if self.phase_mode == 1 else 'Three'}, ChargeCurSetL1 = {charge_cur_set_l1:.1f}A, Voltage = {self.voltage:.1f}V")
+            
+            # Apply line loss: for EV charging, meter reads higher than actual power delivered
+            # reported_power = actual_power / (1 - line_loss)
+            reported_power = self.charge_pw / (1 - self.line_loss) if self.line_loss < 1 else self.charge_pw
+            
+            logger.info(f"EVModel update: ChargePW = {self.charge_pw} kW (actual), {reported_power:.2f} kW (reported with {self.line_loss*100:.1f}% loss), p_limit = {p_limit} kW")
             return {
-                'PUB_CONN.ChargePW': self.charge_pw,
+                'PUB_CONN.ChargePW': reported_power,
                 'PUB_CONN.CurrentL1': self.current_l1,
                 'PUB_CONN.CurrentL2': self.current_l2,
                 'PUB_CONN.CurrentL3': self.current_l3,

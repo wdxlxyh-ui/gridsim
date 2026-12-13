@@ -11,7 +11,13 @@ class MeterModel:
         if not devices_data or not data_lock:
             raise ValueError(f"Invalid initialization for {config.get('DeviceKey')}: devices_data={devices_data is not None}, data_lock={data_lock is not None}")
         self.total_power = 0.0
-        logger.info(f"MeterModel initialized for {config.get('DeviceKey')}: Start hour = {self.start_hour}, devices_data length: {len(devices_data)}")
+        
+        # Line loss (percentage, e.g., 2 = 2% loss)
+        # For grid power: meter reads higher than actual delivered
+        loss = config.get('lineLoss', 0)
+        self.line_loss = loss / 100.0 if loss > 0.01 else loss  # Support both 2 and 0.02
+        
+        logger.info(f"MeterModel initialized for {config.get('DeviceKey')}: lineLoss = {self.line_loss*100:.1f}%, Start hour = {self.start_hour}, devices_data length: {len(devices_data)}")
 
     def update(self):
         try:
@@ -37,5 +43,9 @@ class MeterModel:
             logger.error(f"Error in MeterModel update for {self.config.get('DeviceKey')}: {str(e)}")
             self.total_power = 0.0
 
-        logger.debug(f"MeterModel update: PV Power = {pv_power} kW, BESS Discharge = {abs(pv_power - sum(dev['data'].get(0, 0) for dev in self.devices_data.values() if dev['type'] == 'PV')) if pv_power > sum(dev['data'].get(0, 0) for dev in self.devices_data.values() if dev['type'] == 'PV') else 0.0} kW, Load Power = {load_power} kW, Total Power = {self.total_power} kW")
-        return {'ActivePower': self.total_power}
+        # Apply line loss: for grid power, meter reads higher than actual delivered
+        # reported_power = actual_power / (1 - line_loss)
+        reported_power = self.total_power / (1 - self.line_loss) if self.line_loss < 1 else self.total_power
+
+        logger.debug(f"MeterModel update: PV Power = {pv_power} kW, Load Power = {load_power} kW, Total Power = {self.total_power} kW (actual), {reported_power:.2f} kW (reported with {self.line_loss*100:.1f}% loss)")
+        return {'ActivePower': reported_power}

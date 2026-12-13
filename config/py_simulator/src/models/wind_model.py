@@ -42,10 +42,15 @@ class WindModel:
         
         # EnOS configuration (mode=2)
         self.enos_project_id = config.get("enos_project_id", "")
-        self.enos_point_ref = config.get("enos_point_ref", "")
+        self.enos_point_id = config.get("enos_point_id", "")
         self.enos_output_mode = config.get("enos_output_mode", "direct")
         self.enos_target_ioa = config.get("enos_target_ioa", 0)
         self.enos_init_value = config.get("enos_init_value", 0)
+        
+        # Line loss (percentage, e.g., 2 = 2% loss)
+        # Applied to output power: reported_power = gen_power * (1 - line_loss)
+        loss = config.get('lineLoss', 0)
+        self.line_loss = loss / 100.0 if loss > 0.01 else loss  # Support both 2 and 0.02
         
         # EnOS feed URL for fetching realtime data
         self.enos_feed_url = enos_feed_url
@@ -76,7 +81,9 @@ class WindModel:
             self.mode = 1
         
         logger.info(f"WindModel initialized for {self.device_key}: "
-                   f"ratedPower={self.rated_power} kW, mode={self.mode}, slave_id={self.slave_id}")
+                   f"ratedPower={self.rated_power} kW, mode={self.mode}, "
+                   f"slave_id={self.slave_id}, lineLoss={self.line_loss*100:.1f}%")
+    
     
     def _load_csv(self):
         """Load power curve from CSV file."""

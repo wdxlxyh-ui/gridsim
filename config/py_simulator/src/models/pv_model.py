@@ -17,6 +17,12 @@ class PVModel:
         self.power_curve = {}
         self.limit_power = float(self.rated_power)
         self.gen_active_pw = 0.0
+        
+        # Line loss (percentage, e.g., 2 = 2% loss)
+        # For generation: meter reads less than actual output
+        loss = config.get('lineLoss', 0)
+        self.line_loss = loss / 100.0 if loss > 0.01 else loss  # Support both 2 and 0.02
+        
         self.total_production_kwh = 0.0
         self.oem_state = 1
         self.ctrl_state = 1
@@ -126,11 +132,14 @@ class PVModel:
         except Exception as e:
             logger.error(f"Error in PVModel update for {self.config.get('DeviceKey')}: {str(e)}")
             self.gen_active_pw = 0.0
-        logger.info(f"PVModel update: GenActivePW = {self.gen_active_pw} kW, LimitPower = {self.limit_power} kW, "
-                    f"TotalProductionKWH = {self.total_production_kwh:.2f} kWh, APProduction = {self.ap_production} kW, "
-                    f"Start = {self.start}, Stop = {self.stop}")
+        
+        # Apply line loss: meter reads less than actual generation
+        reported_power = self.gen_active_pw * (1 - self.line_loss)
+        
+        logger.info(f"PVModel update: GenActivePW = {self.gen_active_pw} kW (actual), {reported_power:.2f} kW (reported with {self.line_loss*100:.1f}% loss), "
+                    f"LimitPower = {self.limit_power} kW, TotalProductionKWH = {self.total_production_kwh:.2f} kWh")
         return {
-            'INV.GenActivePW': self.gen_active_pw,
+            'INV.GenActivePW': reported_power,
             'INV.APProductionKWH': self.total_production_kwh,
             'INV.LimitPower': self.limit_power,
             'INV.OemState': self.oem_state,

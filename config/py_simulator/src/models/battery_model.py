@@ -16,11 +16,18 @@ class BatteryModel:
         self.voltage_nominal = config.get('voltage_nominal', 48)
         self.resistance = config.get('resistance', 0.01)
         
-        # Charge/discharge efficiency (0.0-1.0, e.g., 0.95 = 95% efficiency)
+        # Charge/discharge efficiency (percentage, e.g., 95 = 95% efficiency)
         # Charging efficiency: how much energy actually stored vs input
-        self.charge_efficiency = config.get('chargeEfficiency', 0.95)
+        eff = config.get('chargeEfficiency', 95)
+        self.charge_efficiency = eff / 100.0 if eff > 1 else eff  # Support both 95 and 0.95
         # Discharging efficiency: how much energy actually output vs stored
-        self.discharge_efficiency = config.get('dischargeEfficiency', 0.95)
+        eff = config.get('dischargeEfficiency', 95)
+        self.discharge_efficiency = eff / 100.0 if eff > 1 else eff
+        
+        # Line loss (percentage, e.g., 2 = 2% loss)
+        # Applied to output power: actual_output = output * (1 - line_loss)
+        loss = config.get('lineLoss', 0)
+        self.line_loss = loss / 100.0 if loss > 0.01 else loss  # Support both 2 and 0.02
         
         self.soc = min(self.soc_max * 100.0, max(self.soc_min * 100.0, self.initial_soc * 100.0))
         self.active_power = 0.0
@@ -55,8 +62,20 @@ class BatteryModel:
             p_command = max(-self.max_discharge_power, min(self.max_charge_power, p_command))
             self.active_power = p_command
             
+            # Line loss affects the reported power (what the meter sees)
+            # For discharging: meter sees less than battery output
+            # For charging: meter sees more than battery input (need more from grid to charge)
+            # The reported BS.ActivePower includes line loss
+            reported_power = self.active_power
+            if self.active_power > 0:  # Charging
+                # Meter sees more power being drawn from grid
+                reported_power = self.active_power / (1 - self.line_loss) if self.line_loss < 1 else self.active_power
+            elif self.active_power < 0:  # Discharging
+                # Meter sees less power being delivered to load
+                reported_power = self.active_power * (1 - self.line_loss)
+            
             time_step = 1.0 / 3600.0
-            energy_increment = self.active_power * time_step
+            energy_increment = self.active_power * time_step  # Energy at battery terminal
             
             # Apply efficiency
             # Charging: input energy * efficiency = stored energy
@@ -105,10 +124,14 @@ class BatteryModel:
                 with self.data_lock:
                     self.devices_data[self.device_key]['data'][2] = self.soc
 
-            logger.debug(f"BatteryModel update: ActivePW = {self.active_power} kW, Energy increment = {energy_increment:.6f} kWh, TotalChargingEng = {self.total_charging_eng:.2f} kWh, TotalDischargingEng = {self.total_discharging_eng:.2f} kWh, SOC increment = {soc_increment:.6f}%, new SOC = {self.soc:.1f}%")
+            logger.debug(f"BatteryModel update: ActivePW = {self.active_power} kW (reported: {reported_power:.2f} kW with line loss {self.line_loss*100:.1f}%), "
+                        f"Energy increment = {energy_increment:.6f} kWh, "
+                        f"TotalChargingEng = {self.total_charging_eng:.2f} kWh, "
+                        f"TotalDischargingEng = {self.total_discharging_eng:.2f} kWh, "
+                        f"SOC = {self.soc:.1f}%")
 
             return {
-                'BS.ActivePW': self.active_power,
+                'BS.ActivePW': reported_power,  # Power with line loss (what meter sees)
                 'BS.Soc': self.soc,
                 'BS.MaxChargePower': self.max_charge_power,
                 'BS.MaxDischargePower': self.max_discharge_power,
@@ -125,7 +148,7 @@ class BatteryModel:
             logger.error(f"Error in BatteryModel update for {self.config.get('DeviceKey')}: {str(e)}")
             self.active_power = 0.0
             return {
-                'BS.ActivePW': self.active_power,
+                'BS.ActivePW': 0.0,
                 'BS.Soc': self.soc,
                 'BS.MaxChargePower': self.max_charge_power,
                 'BS.MaxDischargePower': self.max_discharge_power,
