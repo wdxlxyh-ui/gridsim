@@ -102,5 +102,20 @@ REGISTERS = {
         "descriptions": {
             "Load.Power": "Load Power"
         }
+    },
+    "Wind": {
+        "base_addr": 0,
+        "points": {
+            "WT.CtrlEnabled": 0,
+            "WT.TheoryPW": 2,
+            "WT.GenActivePW": 4,
+            "WT.TargetPW": 6
+        },
+        "descriptions": {
+            "WT.CtrlEnabled": "Controllable State",
+            "WT.TheoryPW": "Theoretical Available Power kW",
+            "WT.GenActivePW": "Real-time Power kW",
+            "WT.TargetPW": "Target Power kW"
+        }
     }
 }

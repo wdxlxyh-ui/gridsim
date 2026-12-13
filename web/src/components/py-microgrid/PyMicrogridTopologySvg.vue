@@ -80,19 +80,19 @@ function devX(idx: number) {
 }
 
 function devColor(type: string) {
-  const map: Record<string, string> = { PV: '#eab308', BESS: '#10b981', EV: '#3b82f6', Load: '#f97316', Meter: '#6366f1' }
+  const map: Record<string, string> = { PV: '#eab308', BESS: '#10b981', EV: '#3b82f6', Load: '#f97316', Meter: '#6366f1', Wind: '#06b6d4' }
   return map[type] || '#64748b'
 }
 function devBg(type: string) {
-  const map: Record<string, string> = { PV: '#fefce8', BESS: '#ecfdf5', EV: '#eff6ff', Load: '#fff7ed', Meter: '#eef2ff' }
+  const map: Record<string, string> = { PV: '#fefce8', BESS: '#ecfdf5', EV: '#eff6ff', Load: '#fff7ed', Meter: '#eef2ff', Wind: '#ecfeff' }
   return map[type] || '#f8fafc'
 }
 function devIcon(type: string) {
-  const map: Record<string, string> = { PV: '☀️', BESS: '🔋', EV: '🔌', Load: '💡', Meter: '⚡' }
+  const map: Record<string, string> = { PV: '☀️', BESS: '🔋', EV: '🔌', Load: '💡', Meter: '⚡', Wind: '🌬️' }
   return map[type] || '❓'
 }
 function devLabel(type: string) {
-  const map: Record<string, string> = { PV: '光伏', BESS: '储能', EV: '充电桩', Load: '负荷', Meter: '电表' }
+  const map: Record<string, string> = { PV: '光伏', BESS: '储能', EV: '充电桩', Load: '负荷', Meter: '电表', Wind: '风机' }
   return map[type] || type
 }
 function cardH(dev: PyMicrogridDevice) { return dev.type === 'BESS' ? 84 : 64 }

@@ -63,6 +63,11 @@
             <el-col :span="8"><el-form-item label="SOC下限"><el-input-number v-model="dev.socMin" :min="0" :max="100" style="width:100%" /></el-form-item></el-col>
             <el-col :span="8"><el-form-item label="标称电压(V)"><el-input-number v-model="dev.voltage_nominal" :min="0" style="width:100%" /></el-form-item></el-col>
           </el-row>
+          <el-row :gutter="12">
+            <el-col :span="8"><el-form-item label="充电效率(%)"><el-input-number v-model="dev.chargeEfficiency" :min="0" :max="100" :step="1" :precision="1" style="width:100%" /></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="放电效率(%)"><el-input-number v-model="dev.dischargeEfficiency" :min="0" :max="100" :step="1" :precision="1" style="width:100%" /></el-form-item></el-col>
+            <el-col :span="8"><el-tooltip content="往返效率 = 充电效率 × 放电效率，典型值 85-95%" placement="top"><el-form-item label="往返效率"><span style="font-size:13px;color:var(--el-text-color-regular)">{{ ((dev.chargeEfficiency || 95) * (dev.dischargeEfficiency || 95) / 100).toFixed(1) }}%</span></el-form-item></el-tooltip></el-col>
+          </el-row>
         </el-form>
         <!-- EV -->
         <el-form v-if="devType.key === 'EV'" label-width="120px" :disabled="disabled" size="small">
@@ -103,6 +108,27 @@
             <el-col :span="8" v-if="dev.mode === 0"><el-form-item label="CSV文件"><el-select v-model="dev.csv_file" style="width:100%" allow-create filterable><el-option v-for="f in curveFiles" :key="f" :value="f" :label="f" /></el-select></el-form-item></el-col>
           </el-row>
         </el-form>
+        <!-- Wind -->
+        <el-form v-if="devType.key === 'Wind'" label-width="110px" :disabled="disabled" size="small">
+          <el-row :gutter="12">
+            <el-col :span="8"><el-form-item label="设备标识"><el-input v-model="dev.DeviceKey" /></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="额定功率(kW)"><el-input-number v-model="dev.ratedPower" :min="0" style="width:100%" /></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="Slave ID"><el-input-number v-model="dev.slave_id" :min="1" :max="247" style="width:100%" /></el-form-item></el-col>
+          </el-row>
+          <el-row :gutter="12">
+            <el-col :span="8"><el-form-item label="出力模式"><el-select v-model="dev.mode" style="width:100%"><el-option :value="0" label="CSV曲线回放" /><el-option :value="1" label="随机波动" /><el-option :value="2" label="EnOS实时回放" /></el-select></el-form-item></el-col>
+            <el-col :span="8" v-if="dev.mode === 0"><el-form-item label="CSV文件"><el-select v-model="dev.csv_file" style="width:100%" allow-create filterable><el-option v-for="f in curveFiles" :key="f" :value="f" :label="f" /></el-select></el-form-item></el-col>
+          </el-row>
+          <el-row :gutter="12" v-if="dev.mode === 2">
+            <el-col :span="8"><el-form-item label="EnOS项目"><el-select v-model="dev.enos_project_id" placeholder="选择项目" style="width:100%" @change="onEnOSProjectChange(dev)"><el-option v-for="p in enosProjects" :key="p.id" :value="p.id" :label="p.name" /></el-select></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="EnOS测点"><el-select v-model="dev.enos_point_id" placeholder="选择测点" style="width:100%" :disabled="!dev.enos_project_id"><el-option v-for="pt in (enosPoints[dev.enos_project_id] || [])" :key="pt.id" :value="pt.id" :label="pt.name" /></el-select></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="输出模式"><el-select v-model="dev.enos_output_mode" style="width:100%"><el-option value="direct" label="直接写入" /><el-option value="min_with_target" label="与目标取小" /><el-option value="max_with_target" label="与目标取大" /></el-select></el-form-item></el-col>
+          </el-row>
+          <el-row :gutter="12" v-if="dev.mode === 2 && dev.enos_output_mode !== 'direct'">
+            <el-col :span="8"><el-form-item label="目标测点"><el-input-number v-model="dev.enos_target_ioa" :min="0" style="width:100%" /></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="初始值(kW)"><el-input-number v-model="dev.enos_init_value" style="width:100%" /></el-form-item></el-col>
+          </el-row>
+        </el-form>
         <!-- Meter -->
         <el-form v-if="devType.key === 'Meter'" label-width="110px" :disabled="disabled" size="small">
           <el-row :gutter="12">
@@ -127,7 +153,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, onMounted } from 'vue'
+import axios from 'axios'
 
 const props = defineProps<{
   config: any
@@ -147,9 +174,40 @@ const deviceTypes = [
   { key: 'BESS', label: '储能', icon: '🔋' },
   { key: 'EV', label: '充电桩', icon: '🔌' },
   { key: 'Load', label: '负荷', icon: '💡' },
+  { key: 'Wind', label: '风机', icon: '🌬️' },
 ]
 
 const localConfig = ref<any>({ start_time: '08:00', Devices: [] })
+
+// EnOS projects and points
+const enosProjects = ref<any[]>([])
+const enosPoints = ref<Record<string, any[]>>({})
+
+// Load EnOS projects on mount
+onMounted(async () => {
+  try {
+    const resp = await axios.get('/api/v1/enos/projects')
+    enosProjects.value = resp.data || []
+  } catch (e) {
+    console.warn('Failed to load EnOS projects:', e)
+  }
+})
+
+// Load points when project changes
+async function onEnOSProjectChange(dev: any) {
+  dev.enos_point_id = '' // Reset point selection
+  if (!dev.enos_project_id) return
+  
+  if (!enosPoints.value[dev.enos_project_id]) {
+    try {
+      const resp = await axios.get(`/api/v1/enos/projects/${dev.enos_project_id}`)
+      enosPoints.value[dev.enos_project_id] = resp.data?.points || []
+    } catch (e) {
+      console.warn('Failed to load EnOS points:', e)
+      enosPoints.value[dev.enos_project_id] = []
+    }
+  }
+}
 
 watch(() => props.config, (val) => {
   if (val && val.Devices && val.Devices.length > 0) {
@@ -201,9 +259,10 @@ function createDefault(type: string): any {
   switch (type) {
     case 'Meter': return { DeviceKey: `Meter_${String(nextId).padStart(2,'0')}`, slave_id: nextSlaveId() }
     case 'PV': return { DeviceKey: `PV_${String(nextId).padStart(2,'0')}`, ratedPower: 100, mode: 1, csv_file: '', slave_id: nextSlaveId() }
-    case 'BESS': return { DeviceKey: `BESS_${String(nextId).padStart(2,'0')}`, ratedCapacity: 200, maxChargePower: 100, maxDischargePower: 100, socMax: 100, socMin: 0, initial_soc: 0.5, voltage_nominal: 48, resistance: 0.01, slave_id: nextSlaveId() }
+    case 'BESS': return { DeviceKey: `BESS_${String(nextId).padStart(2,'0')}`, ratedCapacity: 200, maxChargePower: 100, maxDischargePower: 100, socMax: 100, socMin: 0, initial_soc: 0.5, voltage_nominal: 48, resistance: 0.01, chargeEfficiency: 95, dischargeEfficiency: 95, slave_id: nextSlaveId() }
     case 'EV': return { DeviceKey: `EV_${String(nextId).padStart(2,'0')}`, 'PUB_CONN.RatedPW': 22, 'PUB_CONN.MinChargePW': 0, charge_factor: 1.0, charge_schedule: [{ start: '08:00', stop: '10:00' }], charger_type: 'AC', power_factor: 0.95, phase_mode: 3, voltage: 220, slave_id: nextSlaveId() }
     case 'Load': return { DeviceKey: `LOAD_${String(nextId).padStart(3,'0')}`, base_power: 50, mode: 0, csv_file: 'load_curve.csv', slave_id: nextSlaveId() }
+    case 'Wind': return { DeviceKey: `WT_${String(nextId).padStart(2,'0')}`, ratedPower: 2000, mode: 1, slave_id: nextSlaveId() }
     default: return {}
   }
 }

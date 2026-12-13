@@ -15,6 +15,7 @@ from src.models.battery_model import BatteryModel
 from src.models.ev_model import EVModel
 from src.models.meter_model import MeterModel
 from src.models.load_model import LoadModel
+from src.models.wind_model import WindModel
 from config.modbus_registers import REGISTERS
 
 log_config_path = 'config/logging_config.json'
@@ -158,6 +159,8 @@ def load_config():
                         devices_data[device_key]['model'] = EVModel(dev, START_HOUR, devices_data, device_key)
                     elif dev_type == 'Load':
                         devices_data[device_key]['model'] = LoadModel(dev, START_HOUR)
+                    elif dev_type == 'Wind':
+                        devices_data[device_key]['model'] = WindModel(dev, START_HOUR)
                     elif dev_type == 'Meter':
                         state_logger.debug("Initializing MeterModel for {}".format(device_key))
                         devices_data[device_key]['model'] = MeterModel(dev, devices_data, data_lock, START_HOUR)
@@ -191,6 +194,9 @@ def update_device_data():
                             new_data = dev_info['model'].update(devices_data, device_key)
                         elif dev_info['type'] == 'Load':
                             new_data = dev_info['model'].update()
+                        elif dev_info['type'] == 'Wind':
+                            elapsed = time.time() - simulation_start_time
+                            new_data = dev_info['model'].update(elapsed)
                         points = REGISTERS.get(dev_info['type'], {}).get('points', {})
                         for reg_name, reg_offset in points.items():
                             if reg_name in new_data:
@@ -237,6 +243,8 @@ def update_device_data():
                         log_messages.append("EV {} ChargePW: {:.2f} kW".format(device_key, dev_info['data'].get(0, 0)))
                     elif dev_info['type'] == 'Load':
                         log_messages.append("Load {} Power: {:.2f} kW".format(device_key, dev_info['data'].get(0, 0)))
+                    elif dev_info['type'] == 'Wind':
+                        log_messages.append("Wind {} GenActivePW: {:.2f} kW, TheoryPW: {:.2f} kW".format(device_key, dev_info['data'].get(4, 0), dev_info['data'].get(2, 0)))
                 if log_messages:
                     state_logger.info("Device States: {}".format(" | ".join(log_messages)))
                     state_logger.debug("Log messages generated: {}".format(log_messages))

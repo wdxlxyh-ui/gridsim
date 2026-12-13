@@ -43,6 +43,7 @@ func (h *EnOSHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/enos/projects", h.handleProjects)
 	mux.HandleFunc("/api/v1/enos/projects/", h.handleProject)
 	mux.HandleFunc("/api/v1/enos/feeds", h.handleFeeds)
+	mux.HandleFunc("/api/v1/enos/value", h.handleValue)
 }
 
 // Stop stops all EnOS feeds. Call it on shutdown.
@@ -303,4 +304,54 @@ func (h *EnOSHandler) handleFeeds(w http.ResponseWriter, r *http.Request) {
 	}
 	feeds := h.manager.Statuses()
 	writeJSON(w, http.StatusOK, map[string]interface{}{"feeds": feeds, "count": len(feeds)})
+}
+
+// handleValue returns the latest value of an EnOS point for Python microgrid simulator.
+// GET /api/v1/enos/value?project_id=xxx&point_id=xxx
+func (h *EnOSHandler) handleValue(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !h.ready(w) {
+		return
+	}
+
+	projectID := r.URL.Query().Get("project_id")
+	pointID := r.URL.Query().Get("point_id")
+	if projectID == "" || pointID == "" {
+		writeError(w, http.StatusBadRequest, "project_id and point_id are required")
+		return
+	}
+
+	// Acquire a realtime feed
+	req := enos.Request{
+		ProjectID: projectID,
+		PointID:   pointID,
+		Mode:      enos.ModeRealtime,
+	}
+	feed, err := h.manager.Acquire(req)
+	if err != nil {
+		writeEnOSError(w, err)
+		return
+	}
+
+	// Get the latest value (current time in milliseconds)
+	nowMs := time.Now().UnixMilli()
+	value, ok := feed.Lookup(nowMs)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"value":     nil,
+			"timestamp": time.Now().UTC().Format(time.RFC3339),
+			"ok":        false,
+			"error":     "no data available",
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"value":     value,
+		"timestamp": time.Now().UTC().Format(time.RFC3339),
+		"ok":        true,
+	})
 }

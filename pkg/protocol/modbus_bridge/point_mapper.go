@@ -36,6 +36,7 @@ var ioaBaseByType = map[string]uint32{
 	"BESS":  3000,
 	"EV":    4000,
 	"Load":  5000,
+	"Wind":  6000,
 }
 
 // Register definitions per device type (matching Python modbus_registers.py)
@@ -92,6 +93,12 @@ var registerDefs = map[string][]regDef{
 	},
 	"Load": {
 		{"Load.Power", 0, config.TypeAI, false, "负荷功率 kW", true},
+	},
+	"Wind": {
+		{"WT.CtrlEnabled", 0, config.TypeDI, false, "可控状态", false},
+		{"WT.TheoryPW", 2, config.TypeAI, false, "可用功率 kW", true},
+		{"WT.GenActivePW", 4, config.TypeAI, false, "实时功率 kW", true},
+		{"WT.TargetPW", 6, config.TypeAO, true, "目标功率 kW", false},
 	},
 }
 

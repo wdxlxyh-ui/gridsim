@@ -15,17 +15,31 @@ class BatteryModel:
         self.initial_soc = config.get('initial_soc', 0.5)
         self.voltage_nominal = config.get('voltage_nominal', 48)
         self.resistance = config.get('resistance', 0.01)
+        
+        # Charge/discharge efficiency (0.0-1.0, e.g., 0.95 = 95% efficiency)
+        # Charging efficiency: how much energy actually stored vs input
+        self.charge_efficiency = config.get('chargeEfficiency', 0.95)
+        # Discharging efficiency: how much energy actually output vs stored
+        self.discharge_efficiency = config.get('dischargeEfficiency', 0.95)
+        
         self.soc = min(self.soc_max * 100.0, max(self.soc_min * 100.0, self.initial_soc * 100.0))
         self.active_power = 0.0
         self.total_charging_eng = 0.0
         self.total_discharging_eng = 0.0
+        self.total_charging_input = 0.0  # Total input energy (before efficiency loss)
+        self.total_discharging_output = 0.0  # Total output energy (after efficiency loss)
         self.start_hour = start_hour
         
         if self.devices_data and self.device_key and self.data_lock:
             with self.data_lock:
                 self.devices_data[self.device_key]['data'][2] = self.soc
                 
-        logger.info(f"BatteryModel initialized for {config.get('DeviceKey')}: ratedCapacity = {self.rated_capacity} kWh, Start hour = {self.start_hour}, Initial SOC = {self.soc:.1f}%, SOC range = [{self.soc_min * 100.0:.1f}, {self.soc_max * 100.0:.1f}]%")
+        logger.info(f"BatteryModel initialized for {config.get('DeviceKey')}: "
+                   f"ratedCapacity = {self.rated_capacity} kWh, "
+                   f"Start hour = {self.start_hour}, "
+                   f"Initial SOC = {self.soc:.1f}%, "
+                   f"SOC range = [{self.soc_min * 100.0:.1f}, {self.soc_max * 100.0:.1f}]%, "
+                   f"Efficiency = charge {self.charge_efficiency*100:.1f}%, discharge {self.discharge_efficiency*100:.1f}%")
 
     def update(self, p_command=0.0):
         try:
@@ -43,26 +57,44 @@ class BatteryModel:
             
             time_step = 1.0 / 3600.0
             energy_increment = self.active_power * time_step
-            soc_increment = (energy_increment / self.rated_capacity) * 100.0
+            
+            # Apply efficiency
+            # Charging: input energy * efficiency = stored energy
+            # Discharging: stored energy * efficiency = output energy
+            if energy_increment > 0:  # Charging
+                # Input energy -> stored energy (with charging loss)
+                stored_energy = energy_increment * self.charge_efficiency
+                soc_increment = (stored_energy / self.rated_capacity) * 100.0
+            else:  # Discharging
+                # Stored energy -> output energy (with discharging loss)
+                # To get the same output, we need to discharge more from the battery
+                output_energy = -energy_increment  # Positive value
+                discharged_energy = output_energy / self.discharge_efficiency
+                soc_increment = -(discharged_energy / self.rated_capacity) * 100.0
+            
             new_soc = self.soc + soc_increment
 
             if self.active_power > 0:
                 if new_soc > self.soc_max * 100.0:
                     excess_soc = new_soc - self.soc_max * 100.0
                     excess_energy = (excess_soc / 100.0) * self.rated_capacity
-                    energy_increment -= excess_energy
-                    soc_increment = (energy_increment / self.rated_capacity) * 100.0
+                    stored_energy -= excess_energy
+                    soc_increment = (stored_energy / self.rated_capacity) * 100.0
                     new_soc = self.soc_max * 100.0
-                self.total_charging_eng += energy_increment
+                self.total_charging_eng += stored_energy
+                self.total_charging_input += energy_increment  # Track input before efficiency
                 self.soc = min(self.soc_max * 100.0, self.soc + soc_increment)
             elif self.active_power < 0:
                 if new_soc < self.soc_min * 100.0:
                     excess_soc = self.soc_min * 100.0 - new_soc
                     excess_energy = (excess_soc / 100.0) * self.rated_capacity
-                    energy_increment += excess_energy
-                    soc_increment = (energy_increment / self.rated_capacity) * 100.0
+                    discharged_energy -= excess_energy
+                    soc_increment = -(discharged_energy / self.rated_capacity) * 100.0
                     new_soc = self.soc_min * 100.0
-                self.total_discharging_eng -= energy_increment
+                # Track output after efficiency
+                output_energy = abs(energy_increment) * self.discharge_efficiency
+                self.total_discharging_eng += output_energy
+                self.total_discharging_output += output_energy
                 self.soc = max(self.soc_min * 100.0, self.soc + soc_increment)
             else:
                 soc_increment = 0.0
