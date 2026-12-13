@@ -195,7 +195,7 @@ const enosPoints = ref<Record<string, any[]>>({})
 onMounted(async () => {
   try {
     const resp = await axios.get('/api/v1/enos/projects')
-    enosProjects.value = resp.data || []
+    enosProjects.value = resp.data?.projects || []
   } catch (e) {
     console.warn('Failed to load EnOS projects:', e)
   }
