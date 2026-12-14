@@ -120,7 +120,7 @@ class WindModel:
             sim_time: Simulation time in seconds from start
             
         Returns:
-            Dict with point values: {offset: value}
+            Dict with point values: {reg_name: value}
         """
         sim_hours = sim_time / 3600.0
         current_hour = (self.start_hour + sim_hours) % 24
@@ -142,11 +142,14 @@ class WindModel:
         # CtrlEnabled is always True when generating power
         self.ctrl_enabled = self.gen_power > 0 or self.theory_power > 0
         
+        # Apply line loss: reported power = gen_power * (1 - line_loss)
+        reported_power = self.gen_power * (1 - self.line_loss)
+        
         return {
-            0: 1 if self.ctrl_enabled else 0,  # CtrlEnabled (DI)
-            2: self.theory_power,               # TheoryPW (AI)
-            4: self.gen_power,                  # GenActivePW (AI)
-            6: self.target_power,               # TargetPW (AO)
+            "WT.CtrlEnabled": 1 if self.ctrl_enabled else 0,
+            "WT.TheoryPW": self.theory_power,
+            "WT.GenActivePW": reported_power,
+            "WT.TargetPW": self.target_power,
         }
     
     def _interpolate_power(self, hour: float) -> float:
@@ -225,8 +228,8 @@ class WindModel:
         self.gen_power = self.enos_init_value
         self.theory_power = self.enos_init_value
 
-    def set_point(self, offset: int, value: float):
+    def set_point(self, reg_name: str, value: float):
         """Handle setpoint commands (AO writes)."""
-        if offset == 6:  # TargetPW
+        if reg_name == "WT.TargetPW":
             self.target_power = value
             logger.info(f"WindModel {self.device_key}: TargetPW set to {value} kW")
